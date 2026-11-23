@@ -35,6 +35,8 @@ func (f filter) and(cond string, a ...any) filter {
 var timeParams = []api.Param{
 	{Name: "since", Description: "Only Requests that started at or after this time: RFC 3339, or a duration back from now such as 1h."},
 	{Name: "until", Description: "Only Requests that started before this time: RFC 3339, or a duration back from now."},
+	{Name: "from", Description: "Only Requests that started at or after this RFC 3339 time (a window's start, as the Usage page links it); combines with since."},
+	{Name: "to", Description: "Only Requests that started before this RFC 3339 time (a window's end, exclusive); combines with until."},
 }
 
 var filterParams = append([]api.Param{
@@ -169,7 +171,7 @@ func parseFilter(q url.Values, c clock.Clock, timeOnly bool) (filter, error) {
 			f.add(`(id LIKE ? ESCAPE '\' OR model LIKE ? ESCAPE '\' OR caller_name LIKE ? ESCAPE '\' OR provider_handle LIKE ? ESCAPE '\')`, like, like, like, like)
 		}
 	}
-	for _, p := range []struct{ name, op string }{{"since", ">="}, {"until", "<"}} {
+	for _, p := range []struct{ name, op string }{{"since", ">="}, {"until", "<"}, {"from", ">="}, {"to", "<"}} {
 		if s := q.Get(p.name); s != "" {
 			t, err := parseTime(s, c)
 			if err != nil {
@@ -186,6 +188,38 @@ func values(q url.Values, name string) []string {
 	for _, v := range q[name] {
 		if v = strings.TrimSpace(v); v != "" {
 			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// Filter is a WHERE clause over the requests table built from the filter
+// parameters of GET /api/requests, for other packages that summarise
+// Requests the same way.
+type Filter struct{ f filter }
+
+// ParseFilter reads the filter parameters of GET /api/requests from q.
+func ParseFilter(q url.Values, c clock.Clock) (Filter, error) {
+	f, err := parseFilter(q, c, false)
+	return Filter{f}, err
+}
+
+// And adds a condition with its arguments.
+func (f Filter) And(cond string, args ...any) Filter { return Filter{f.f.and(cond, args...)} }
+
+// Where is " WHERE ..." (empty without conditions); its arguments are Args.
+func (f Filter) Where() string { return f.f.clause() }
+
+func (f Filter) Args() []any { return slices.Clone(f.f.args) }
+
+// FilterParams documents the named filter parameters of GET /api/requests.
+func FilterParams(names ...string) []api.Param {
+	var out []api.Param
+	for _, n := range names {
+		for _, p := range filterParams {
+			if p.Name == n {
+				out = append(out, p)
+			}
 		}
 	}
 	return out

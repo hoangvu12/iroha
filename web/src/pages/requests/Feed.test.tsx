@@ -281,3 +281,21 @@ test("an agent finds the feed's controls by name, opens a Request and loads olde
   expect(open.ok, open.error?.message).toBe(true);
   await waitFor(() => expect(opener("req_2")!.closest("tr")!.getAttribute("aria-current")).toBe("true"));
 });
+
+test("a window from a Usage bar asks for exactly that window, shows it as a chip, and removing it goes back to the range", async () => {
+  const fetch = iroha(() => ({ requests: [request("req_1")], cursor: 1 }));
+  const user = userEvent.setup();
+  renderFeed("/requests?model=qwen3-max&from=2026-11-21T00%3A00%3A00.000Z&to=2026-11-22T00%3A00%3A00.000Z");
+
+  const chip = await screen.findByRole("button", { name: /^Remove filter Time is / });
+  const first = listCalls(fetch)[0].searchParams;
+  expect([first.get("from"), first.get("to"), first.get("since"), first.get("model")]).toEqual(["2026-11-21T00:00:00.000Z", "2026-11-22T00:00:00.000Z", null, "qwen3-max"]);
+  const filters = fetch.mock.calls.map(([u]) => new URL(String(u), "http://iroha.test")).find((u) => u.pathname === "/api/requests/filters")!;
+  expect(filters.searchParams.get("from")).toBe("2026-11-21T00:00:00.000Z");
+  expect(screen.getByRole("button", { name: /^Time: / }).textContent).toContain("Custom range");
+
+  await user.click(chip);
+  await waitFor(() => expect(listCalls(fetch).at(-1)!.searchParams.get("since")).toBe("1h"));
+  expect(listCalls(fetch).at(-1)!.searchParams.get("from")).toBeNull();
+  expect(screen.getByRole("button", { name: "Remove filter Model is qwen3-max" })).toBeTruthy();
+});

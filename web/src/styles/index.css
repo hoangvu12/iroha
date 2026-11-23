@@ -40,6 +40,11 @@
   --code-keyword: #cf222e;
   --code-function: #6639ba;
   --code-comment: #6b6b6f;
+  --chart-1: #3b6fe0;
+  --chart-2: #12907e;
+  --chart-3: #d99a2b;
+  --chart-4: #8a5cd6;
+  --chart-5: #c9c9cf;
 }
 
 .dark {
@@ -76,6 +81,39 @@
   --code-keyword: #ff7b72;
   --code-function: #d2a8ff;
   --code-comment: #8b8b93;
+  --chart-1: #6b9bff;
+  --chart-2: #3cc4ae;
+  --chart-3: #f0b54f;
+  --chart-4: #b08cff;
+  --chart-5: #4a4a52;
+}
+
+/* Bklit's chart variables (src/ui/charts/bklit), in Iroha's tokens. */
+:root,
+.dark {
+  --chart-background: var(--bg);
+  --chart-foreground: var(--fg);
+  --chart-foreground-muted: var(--fg-muted);
+  --chart-label: var(--fg-muted);
+  --chart-grid: var(--border-strong);
+  --chart-crosshair: var(--fg-muted);
+  --chart-line-primary: var(--chart-1);
+  --chart-line-secondary: var(--chart-2);
+  --chart-tooltip-background: var(--bg-elevated);
+  --chart-tooltip-foreground: var(--fg);
+  --chart-tooltip-muted: var(--fg-muted);
+  --chart-indicator-color: var(--fg);
+  --chart-indicator-secondary-color: var(--bg);
+  --chart-marker-background: var(--bg-subtle);
+  --chart-marker-border: var(--border-strong);
+  --chart-marker-foreground: var(--fg);
+  --chart-marker-badge-background: var(--primary);
+  --chart-marker-badge-foreground: var(--primary-fg);
+  --chart-segment-background: var(--bg-muted);
+  --chart-segment-line: var(--border-strong);
+  --chart-brush-border: var(--border-strong);
+  --chart-positive: var(--success);
+  --chart-negative: var(--danger-text);
 }
 
 @theme inline {
@@ -113,6 +151,18 @@
   --color-code-keyword: var(--code-keyword);
   --color-code-function: var(--code-function);
   --color-code-comment: var(--code-comment);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-label: var(--chart-label);
+  --color-chart-line-primary: var(--chart-line-primary);
+  --color-chart-line-secondary: var(--chart-line-secondary);
+  --color-chart-brush-border: var(--chart-brush-border);
+  --color-chart-tooltip-background: var(--chart-tooltip-background);
+  --color-chart-tooltip-foreground: var(--chart-tooltip-foreground);
+  --color-chart-tooltip-muted: var(--chart-tooltip-muted);
   --shadow-elevated: var(--shadow);
 }
 
@@ -137,6 +187,10 @@
   --duration-flash: 1600ms;
   --duration-scrollbar-in: 100ms;
   --duration-scrollbar-out: 200ms;
+  --duration-chart-in: 300ms;
+  --duration-chart-morph: 250ms;
+  --chart-faded: 0.3;
+  --chart-refetching: 0.45;
 
   --motion-scale-popup: 0.96;
   --motion-scale-press: 0.97;
@@ -172,6 +226,7 @@
   --transition-duration-fade: var(--duration-fade);
   --transition-duration-scrollbar-in: var(--duration-scrollbar-in);
   --transition-duration-scrollbar-out: var(--duration-scrollbar-out);
+  --transition-duration-chart-morph: var(--duration-chart-morph);
 }
 
 @utility press {
@@ -313,6 +368,9 @@
 .skeleton-hold[aria-busy="true"] {
   animation: skeleton-hold 150ms step-end both;
 }
+.skeleton-hold-long[aria-busy="true"] {
+  animation: skeleton-hold 1000ms step-end both;
+}
 @keyframes skeleton-hold {
   from {
     visibility: hidden;
@@ -370,6 +428,7 @@
     --duration-move: 0ms;
     --duration-sheet-in: 0ms;
     --duration-sheet-out: 0ms;
+    --duration-chart-morph: 0ms;
     --motion-scale-popup: 1;
     --motion-scale-press: 1;
     --motion-shift: 0px;

@@ -54,13 +54,16 @@ export type RequestOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
   headers?: Record<string, string>;
-  query?: Record<string, string | number | boolean | undefined | null>;
+  query?: Record<string, string | number | boolean | readonly string[] | undefined | null>;
 };
 
 function withQuery(path: string, query?: RequestOptions["query"]): string {
   if (!query) return path;
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  for (const [k, v] of Object.entries(query)) {
+    if (Array.isArray(v)) for (const one of v) q.append(k, one);
+    else if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  }
   const s = q.toString();
   return s ? `${path}${path.includes("?") ? "&" : "?"}${s}` : path;
 }

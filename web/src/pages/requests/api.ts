@@ -115,13 +115,16 @@ export type Query = {
   model?: string;
   status?: string;
   since?: string;
+  /** A fixed window instead of `since`: RFC 3339, `from` inclusive, `to` exclusive. */
+  from?: string;
+  to?: string;
 };
 
 export const keys = {
   all: ["requests"] as const,
   list: (q: Query) => ["requests", "list", q] as const,
   stats: (q: Query) => ["requests", "stats", q] as const,
-  filters: (since?: string) => ["requests", "filters", since ?? ""] as const,
+  filters: (since?: string, from?: string, to?: string) => ["requests", "filters", since ?? "", from ?? "", to ?? ""] as const,
   one: (id: string) => ["requests", "one", id] as const,
   capture: (id: string) => ["requests", "capture", id] as const,
 };
@@ -227,10 +230,12 @@ export function useRequestStats(q: Query, live: boolean) {
   });
 }
 
-export function useFilterOptions(since?: string) {
+export function useFilterOptions(since?: string, window?: { from: string; to: string }) {
+  const from = window?.from;
+  const to = window?.to;
   return useQuery({
-    queryKey: keys.filters(since),
-    queryFn: ({ signal }) => api.get<FilterOptions>("/api/requests/filters", { signal, query: { since } }),
+    queryKey: keys.filters(since, from, to),
+    queryFn: ({ signal }) => api.get<FilterOptions>("/api/requests/filters", { signal, query: window ? { from, to } : { since } }),
     staleTime: 30_000,
   });
 }

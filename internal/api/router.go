@@ -146,7 +146,7 @@ func (rt *Router) wrap(route Route) http.Handler {
 		out, err := route.Handle(c)
 		if err != nil {
 			e := AsError(err)
-			if e.Status >= 500 {
+			if e.Status >= 500 && r.Context().Err() == nil {
 				rt.log.Error("admin route failed", logkind.Attr(logkind.HTTPError), "route", route.Pattern(), "err", err.Error())
 			}
 			WriteError(w, e)

@@ -1,0 +1,65 @@
+# 02: Failure Rule gaps found in every failed Request
+
+Status: in review (branch `fix/request-failures-from-prod-logs`)
+Blocked by: 01
+
+## Why
+
+All 373 failed Requests on ms02 (`status=failed` plus completed Requests with an error under a 2xx, 2026-11-19 to 23) were grouped by error, Provider, last Attempt's rule and reason. Groups where a refusal about one key or one Endpoint fell to `bad-request` (`fail_request`), so the Caller got the error while other keys could have served:
+
+1. 18 Requests (gpt, Caller frost): relays answer `404 {"error":{"code":"model_not_found","message":"No active credentials for provider: openai"}}`. `model-not-found` needs the word "model" in the message, and `\bmodels?\b` does not match inside `model_not_found`. The same applies to `400 model_not_found` "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account" and the deepai-proxy's `400 model_not_found` "Model 'X' is not available on this endpoint."
+2. 15 Requests: a router answers `400 bad_request` "Model 'X' is not available in the active live catalog for provider 'Y'" (minimax, gpt, gemini, claude); 3 more "Ambiguous model 'X'. Use provider/model prefix". The Owner's rules `router-model-unknown` ("Unable to determine provider for model") and `litellm-invalid-model` cover two other wordings from the same kind of relay; 10 earlier Requests failed before those rules were added.
+3. 2 Requests (HP-MEDIA, dashscope `MiniMax/MiniMax-M3.1-Flash`): `400 invalid_parameter_error` "The product is not activated". The same key served deepseek-v4-pro, glm-5.3 and deepseek-v4.1-flash (68 Attempts with 200 in the journal), so this is about one model.
+4. 6 deepai Requests in 12 minutes on 11-20: `404 {"message":"Route POST:/api/errors/not-started not found","error":"Not Found","statusCode":404}`, Fastify's 404 for a route it lacks. The Endpoint misrouted; the request was fine.
+5. 118 failed Attempts on gpt and gemini relays: `503 {"error":{"code":"resource_pressure","message":"Service temporarily unavailable due to resource pressure. Retry shortly."}}`. `server-error` leaves the key as it is, so with conversation affinity every Request of a conversation spends its first Attempt on the same overloaded relay.
+
+Reviewed and left alone:
+- `404 page not found` (9), relay nginx `413` (2): before `endpoint-path-not-found` and `endpoint-body-too-large` reached production on 11-19.
+- Cloudflare 1010 read as `forbidden` (6): before `edge-blocked-request` (11-20 14:17 UTC). deepai `theos_insufficient` read as `forbidden` (6): before `deepai-pool-spent` learned it.
+- `500 internal` with no Attempt (2) and `400 invalid_request` "unexpected EOF" (2): Callers that left during their upload or routing, fixed in 01.
+- Model IDs `pm_…` sent as model names by the Caller `Test` (8, one scripted `/api/test` sweep on 11-19): the caller's input.
+- The rest are as intended: billing cooling (minimax, dashscope, z-ai), invalid keys, Model Gaps, timeouts, Callers leaving, broken upstream streams, Gateway Key scope refusals, one empty Responses input from frost.
+
+## What changed
+
+Built-in Failure Rules (`internal/rules/builtin.go`), each with a recorded production body in `builtin_test.go`:
+
+1. `model-code-not-found`: 400 or 404 with code `model_not_found` or `model_not_supported`, whatever the message → `model_gap`. After `model-not-found`, so a 404 naming the model keeps its rule.
+2. `router-model-unavailable`: 400 or 404 saying "Unable to determine provider for model", "is not available in the active live catalog", "Ambiguous model '" or "Invalid model name passed in model=" → `model_gap`. A `bad_request` naming none of these still fails the Request.
+3. `dashscope-product-not-activated`: DashScope 400 `invalid_parameter_error` "product is not activated" → `model_gap`.
+4. `endpoint-path-not-found` also matches Fastify's "Route <METHOD>:<path> not found" message → `retry_elsewhere`.
+5. `resource-pressure`: code `resource_pressure` → `cooling_key` for 30 s (fixed; does not double).
+
+Skill doc `25_key_states.md` lists them. Model Gaps still end after 24 h, on a passing key test, or by hand.
+
+## Verify
+
+- `GET /api/rules` lists the five rules above with these outcomes, `resource-pressure` with `cooling_seconds` 30.
+- A Provider with two keys whose fake answers the first Attempt with `404 {"error":{"code":"model_not_found","message":"No active credentials for provider: openai"}}` and then succeeds answers the Caller 200; the first key gets a Model Gap for that model (`GET /api/providers/<handle>/model-gaps`), rule `model-code-not-found`.
+- The same with `400 {"error":{"message":"Model 'm' is not available in the active live catalog for provider 'openrouter'.","code":"bad_request"}}` → 200, Model Gap, rule `router-model-unavailable`. With `400 {"error":{"message":"messages: Expected array, received undefined","code":"bad_request"}}` instead the Request fails with that 400 after one Attempt.
+- `503 {"error":{"code":"resource_pressure",...}}` then success → 200; the first key is `cooling` for about 30 s, and the next Request starts on the other key.
+- `POST /api/providers/<handle>/rules/classify` for a 404 with Fastify's body gives `endpoint-path-not-found`, `retry_elsewhere`.
+
+## Comments
+
+### Verification of 02-failure-rule-gaps: PASS+NOTES (verifier agent, 2026-11-23)
+
+Ran `iroha-dev.exe` (built with `go build ./cmd/iroha-dev`, no flags) on `fix/request-failures-from-prod-logs` at `a40b396` (dirty: only the untracked `.scratch/HANDOFF.md`); seed demo, UI not built (no pages checked). Fresh records: Gateway Key `verify` (all), Providers `v-mcnf`, `v-router`, `v-badreq`, `v-press`, each with one Endpoint on the Chat fake and keys `k1`, `k2`. The fake's error replies are OpenAI-shaped `{"error":{"code":<code>,"message":<message>,"param":null,"type":<by status>}}`, set with `POST <chat control>/next?reply=<status>&code=...&message=...`, so the `code` and `message` are the production ones and only `type`/`param` differ.
+
+`go vet ./...` → exit 0. `go test ./...` → exit 0 (36 packages ok); `go test -count=1 ./internal/rules/ ./internal/failurerules/` → ok.
+
+1. `GET /api/rules` lists the five rules with these outcomes: **PASS**. → `model-code-not-found` status `["400","404"]`, code `["model_not_found","model_not_supported"]`, `model_gap` (position 40, right after `model-not-found` at 39); `router-model-unavailable` status `["400","404"]`, body `unable to determine provider for model|is not available in the active live catalog|ambiguous model '|invalid model name passed in model=`, `model_gap`; `dashscope-product-not-activated` host `aliyuncs.com`, status `["400"]`, code `["invalid_parameter_error"]`, `model_gap`; `endpoint-path-not-found` body now ends `|(?m:^Route [a-z]+:\S* not found$)`, `retry_elsewhere`; `resource-pressure` code `["resource_pressure"]`, `cooling_key`, `cooling_seconds 30`. All `source builtin`, `enabled true`.
+2. `404 model_not_found` "No active credentials for provider: openai" then success → 200 and a Model Gap: **PASS**. `next?reply=404&code=model_not_found&message=No active credentials for provider: openai`, then `POST /v1/chat/completions {"model":"v-mcnf/gpt-5.5",...}` → `HTTP 200` (`req_eyzndjgdz7sfejx7`); Attempts: #1 k2 `404 model-code-not-found model_gap` ("Upstream Key k2 has a Model Gap for gpt-5.5 until 2026-11-24T09:50:27Z"), #2 k1 `200`. `GET /api/providers/v-mcnf/model-gaps` → `{"upstream_key":"k2","model":"gpt-5.5","rule":"model-code-not-found","expires_at":"2026-11-24T09:50:27.672Z"}`.
+3. `400 bad_request` "Model 'm' is not available in the active live catalog for provider 'openrouter'." then success → 200 and a Model Gap: **PASS**. `next?reply=400&code=bad_request&message=...`, then `{"model":"v-router/m",...}` → `HTTP 200` (`req_6jdadcdqwbrx3wwl`); #1 k2 `400 router-model-unavailable model_gap`, #2 k1 `200`; `GET /api/providers/v-router/model-gaps` → k2, model `m`, rule `router-model-unavailable`.
+4. `400 bad_request` "messages: Expected array, received undefined" fails the Request with that 400 after one Attempt: **PASS** (with the Endpoint's prompt-cache retry off; see Notes). `PATCH /api/providers/v-badreq/endpoints/default {"send_prompt_cache_key":"off"}`, one queued 400, `{"model":"v-badreq/m",...}` → `HTTP 400 upstream_rejected` "Provider v-badreq refused the request: 400 bad_request: messages: Expected array, received undefined" (`req_2ctjwp4ts4twsbek`); `attempt_count 1`: #1 k2 `400 bad-request fail_request`; the fake saw 1 request; `model-gaps` → `[]`; both keys `active`.
+5. `503 resource_pressure` then success → 200, the first key cooling about 30 s, the next Request starts on the other key: **PASS**. `next?reply=503&code=resource_pressure&message=Service temporarily unavailable due to resource pressure. Retry shortly.`, then `{"model":"v-press/m","messages":[{"role":"user","content":"pressure conversation"}]}` at 09:51:11 → `HTTP 200` (`req_urjer2omilqclnbb`); #1 k1 `503 resource-pressure cooling_key` ("Upstream Key k1 cooling until 2026-11-23T09:51:41Z"), #2 k2 `200`. `GET /api/providers/v-press/keys` → `k1 cooling until 09:51:41.196Z (rule resource-pressure)`, `k2 active`. The same conversation sent again → `req_7tiiccldw234fkkj`, 1 Attempt, k2 `200`. Polling the keys: k1 `active` at 09:51:42, "Cooling ended at 2026-11-23T09:51:41Z". Control with a plain `503` (no code) once k1 led this conversation again: `req_zq4r2kdrcfkq3bqq` #1 k1 `503 server-error retry_elsewhere` ("Key State unchanged"), #2 k2 `200`; the next Request `req_xzgdv5ycbfyv2dkj` started on k1 again. So only `resource_pressure` moves the conversation off the overloaded key.
+6. Outside "Verify" (What changed 5, "fixed; does not double"): **PASS**. k2 disabled, `resource_pressure` twice on k1 in a row (`pressure twice` conversation): round 1 at 09:52:23 → `HTTP 503 upstream_unavailable`, k1 "cooling until 09:52:53Z"; cooling ended 09:52:53; round 2 at 09:52:54 → k1 "cooling until 09:53:24Z". 30 s both times. k2 enabled again.
+7. `POST /api/providers/<handle>/rules/classify` for Fastify's 404 → `endpoint-path-not-found`, `retry_elsewhere`: **PASS**. `POST /api/providers/v-mcnf/rules/classify {"status":404,"body":"{\"message\":\"Route POST:/api/errors/not-started not found\",\"error\":\"Not Found\",\"statusCode\":404}"}` → `rule endpoint-path-not-found, outcome retry_elsewhere, status 404, reason "404: Not Found"`.
+8. Outside "Verify": the other recorded bodies through the same classify call: **PASS**. Codex `400 model_not_found` ("The 'gpt-5.5' model is not supported when using Codex...") and the deepai-proxy's `400 model_not_found` ("Model 'gemini-4-neon' is not available on this endpoint.") → `model-code-not-found model_gap`; a `404 model_not_found` "The model gpt-x does not exist" → `model-not-found` (keeps its rule); "Unable to determine provider for model ...", "Ambiguous model 'grok-3-mini'...", LiteLLM "Invalid model name passed in model=qwen4-max..." → `router-model-unavailable model_gap`; the plain `bad_request` → `bad-request fail_request`; `resource_pressure` as the first SSE event of a 200 → `resource-pressure cooling_key`, `cooling_seconds 30` from `rule`, `embedded true`, read as 500.
+
+Notes:
+- Check 4 needs `send_prompt_cache_key` off to give one Attempt. With the Endpoint's default, the same queued 400 (twice) gave `attempt_count 2` on k1 (`req_d5cr2e2rkz65hd5g`): #1 the prompt-cache retry (no rule, `retry_elsewhere`, "Asked again at once on the same key without Iroha's cache additions"), #2 `bad-request fail_request`, then the same `400 upstream_rejected` reached the Caller. That retry is prompt caching 04, not this change, and no other key was tried. The model-gap 400 in check 3 did not get that retry.
+- `dashscope-product-not-activated` was not driven live. It is limited to `aliyuncs.com`, and I did not create an Endpoint on a real DashScope host, to keep from contacting it. Classify on `v-mcnf` (fake host) gives `bad-request fail_request` for that body, which confirms the host limit. A live match rests on `go test` (`builtin_test.go` "400 product not activated for one model"). If HP-MEDIA reaches DashScope through a relay on another host, this rule will not fire there unless the Owner overrides its `host`. I did not check which host HP-MEDIA uses.
+- The served `/skill.md` (`25_key_states.md`) names `model-code-not-found`, `router-model-unavailable`, `resource-pressure` and Fastify's "Route POST:/path not found", but not `dashscope-product-not-activated` (grep: 0 hits for the name or "product is not activated"). "Skill doc `25_key_states.md` lists them" is true for four of the five. Other DashScope quirk rules (e.g. `dashscope-model-access-denied`) are not named there either, so this may be on purpose.
+- After a cooling ends, the conversation stays on its second key (k2) until k1 serves an Attempt again ("healthy keys before keys back from a cooling"). So a cooled relay gets this conversation back only after another Request has used it. That matches `20_gateway_affinity.md`.
+- No panics in `iroha-dev.log`; `GET /api/logs?level=error&since=30m` → no events.

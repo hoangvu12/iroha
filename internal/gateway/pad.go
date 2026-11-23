@@ -19,11 +19,11 @@ const (
 var padding = []byte("\n")
 
 func (x *exchange) answerBegan() {
-	at := x.start.Add(AnswerCommitAfter)
+	at := x.bodyRead.Add(AnswerCommitAfter)
 	if grace := x.g.clock.Now().Add(AnswerGrace); grace.After(at) {
 		at = grace
 	}
-	if ceiling := x.start.Add(providers.FirstByteCeiling); at.After(ceiling) {
+	if ceiling := x.bodyRead.Add(providers.FirstByteCeiling); at.After(ceiling) {
 		at = ceiling
 	}
 	x.out.commitAnswerAt(at)

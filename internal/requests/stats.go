@@ -12,8 +12,8 @@ import (
 type Stats struct {
 	Requests          int          `json:"requests" doc:"Requests matching the filters, in progress included."`
 	InProgress        int          `json:"in_progress"`
-	Succeeded         int          `json:"succeeded" doc:"Finished with a status below 400."`
-	Failed            int          `json:"failed" doc:"Finished with a status from 400, or interrupted. The success rate is succeeded / (succeeded + failed)."`
+	Succeeded         int          `json:"succeeded" doc:"Finished with a status below 400 and no error."`
+	Failed            int          `json:"failed" doc:"Finished with a status from 400, with an error (a stream that failed after its 200 was sent), or interrupted. The success rate is succeeded / (succeeded + failed)."`
 	Retried           int          `json:"retried" doc:"Requests that needed more than one Attempt, whatever their outcome."`
 	MedianDurationMs  *int64       `json:"median_duration_ms,omitempty" doc:"Median time from arrival to the end of the answer, over succeeded Requests."`
 	MedianFirstByteMs *int64       `json:"median_first_byte_ms,omitempty" doc:"Median time to the first byte of the answer (first token, for streams), over succeeded Requests."`
@@ -72,13 +72,18 @@ func (t *Tokens) dest(hits *int) []any {
 	return []any{hits, &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite, &t.CacheWriteLong, &t.Reasoning}
 }
 
-const succeededCond = "state = '" + StateCompleted + "' AND status >= 100 AND status < 400"
+// A stream committed before its failure keeps status 200 with the error
+// code, so a Request succeeded only when it also carries no error.
+const (
+	SucceededCond = "state = '" + StateCompleted + "' AND status >= 100 AND status < 400 AND error_code = ''"
+	FailedCond    = "state != '" + StateInProgress + "' AND (status >= 400 OR status < 100 OR error_code != '')"
+)
 
 func stats(ctx context.Context, db *store.DB, f filter, dims []string) (Stats, error) {
 	var s Stats
 	err := db.QueryRowContext(ctx, `SELECT count(*),
 		coalesce(sum(state = '`+StateInProgress+`'), 0),
-		coalesce(sum(`+succeededCond+`), 0),
+		coalesce(sum(`+SucceededCond+`), 0),
 		coalesce(sum(attempt_count > 1), 0), `+tokenSums+`
 		FROM requests`+f.clause(), f.args...).
 		Scan(append([]any{&s.Requests, &s.InProgress, &s.Succeeded, &s.Retried}, s.Tokens.dest(&s.CacheHits)...)...)
@@ -87,7 +92,7 @@ func stats(ctx context.Context, db *store.DB, f filter, dims []string) (Stats, e
 	}
 	s.Failed = s.Requests - s.InProgress - s.Succeeded
 	s.Tokens.Total = s.Tokens.Input + s.Tokens.Output
-	ok := f.and(succeededCond)
+	ok := f.and(SucceededCond)
 	if s.MedianDurationMs, err = median(ctx, db, ok, "duration_ms"); err != nil {
 		return s, err
 	}

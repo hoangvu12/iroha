@@ -75,6 +75,7 @@ type retryPolicy struct {
 	jitter      func() float64
 
 	made, used     int
+	free           int
 	stop           stopReason
 	out            exclusions
 	replayed       map[keyEndpoint]bool
@@ -130,6 +131,10 @@ func (p *retryPolicy) Record(s step, o outcome) {
 		p.plainEndpoints[c.Endpoint.ID] = true
 		p.queue = append(p.queue[:p.next], append([]step{{c: c, kind: retryWithoutCacheAdditions}}, p.queue[p.next:]...)...)
 		return
+	}
+	if o.decision.Free && s.kind != retryWithoutCacheAdditions && p.free < rules.MaxFreeAttempts {
+		p.free++
+		p.used--
 	}
 	switch o.decision.Outcome {
 	case rules.FailRequest:

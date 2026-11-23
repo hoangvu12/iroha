@@ -28,7 +28,7 @@ type memberNote struct {
 func (x *exchange) poolRoute(caller gatewaykeys.Caller, name string) (route, *api.Error) {
 	pl, ok, err := x.g.pools.Lookup(x.ctx, name)
 	if err != nil {
-		return route{}, api.AsError(err)
+		return route{}, x.unexpected(err)
 	}
 	if !ok || !caller.AllowsPool(pl.ID) {
 		return route{}, errNotQualified(name)
@@ -39,7 +39,7 @@ func (x *exchange) poolRoute(caller gatewaykeys.Caller, name string) (route, *ap
 		note := memberNote{member: m}
 		switch r, found, err := x.g.providers.Routing(x.ctx, m.Handle); {
 		case err != nil:
-			return rt, api.AsError(err)
+			return rt, x.unexpected(err)
 		case !m.Enabled:
 			note.reason, note.detail = memberOff, "Switched off by the Owner."
 		case !found:
@@ -56,7 +56,7 @@ func (x *exchange) poolRoute(caller gatewaykeys.Caller, name string) (route, *ap
 			if err := x.g.models.Prepare(x.ctx, &p, m.Model); err != nil {
 				var ae *api.Error
 				if !errors.As(err, &ae) || ae.Status != http.StatusNotFound {
-					return rt, api.AsError(err)
+					return rt, x.unexpected(err)
 				}
 				note.reason, note.detail = memberNotOffered, ae.Message
 				break

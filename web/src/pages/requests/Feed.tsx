@@ -33,7 +33,7 @@ import type { FilterOptions, RequestRecord, Stats } from "./api";
 import { useFilterOptions, useRequestFeed, useRequestStats } from "./api";
 import { cachedShare, cacheReadText } from "./cache-share";
 import { SAMPLE_CALLERS, SAMPLE_REQUESTS, SAMPLE_STATS } from "./samples";
-import { clock, compactNumber, failed, PoolTag, ProviderLogo, secs, shapeInOut, StatusCell, statusTone } from "./bits";
+import { clock, compactNumber, failed, PoolTag, ProviderLogo, requestTone, secs, shapeInOut, StatusCell } from "./bits";
 import { useLendRequestRows } from "@/sheets/stack";
 import { useArrivals } from "./arrivals";
 import { rec, RecordLink } from "@/sheets/RecordLink";
@@ -613,7 +613,7 @@ function feedColumns(hidden: Set<string>): DataColumn<RequestRecord>[] {
 }
 
 function PhoneRow({ r }: { r: RequestRecord }) {
-  const tone = statusTone(r.status, r.state);
+  const tone = requestTone(r);
   return (
     <div className="min-w-0 flex-1 px-1">
       <div className="flex items-center gap-2.5">

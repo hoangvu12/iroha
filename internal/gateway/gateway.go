@@ -161,7 +161,7 @@ func (x *exchange) single(caller gatewaykeys.Caller, handle, model, check string
 		return route{}, err
 	}
 	if err := x.g.models.Prepare(x.ctx, &p, model); err != nil {
-		return route{}, api.AsError(err)
+		return route{}, x.unexpected(err)
 	}
 	return route{providers: []planner.Provider{p}, model: model}, nil
 }
@@ -184,14 +184,15 @@ func (g *Gateway) run(x *exchange, caller gatewaykeys.Caller, resolve resolver) 
 
 	body, cr, err := readBody(r, sh)
 	if err != nil {
-		x.fail(err)
+		x.failUnlessGone(err)
 		return
 	}
 	x.rec.Model, x.rec.Stream = cr.model, cr.stream
+	x.bodyRead = g.clock.Now()
 
 	rt, err := resolve(x, caller, cr.model)
 	if err != nil {
-		x.fail(err)
+		x.failUnlessGone(err)
 		return
 	}
 	now := g.clock.Now()
@@ -218,7 +219,7 @@ func (g *Gateway) run(x *exchange, caller gatewaykeys.Caller, resolve resolver) 
 		return
 	}
 	if cr.stream {
-		x.out.commitStreamAt(x.start.Add(StreamCommitAfter))
+		x.out.commitStreamAt(x.bodyRead.Add(StreamCommitAfter))
 	}
 	defer x.out.stopKeepers()
 	x.serve(plan.Candidates, body, cr)
@@ -249,7 +250,7 @@ func retryAfter(t, now time.Time) int {
 func (x *exchange) provider(caller gatewaykeys.Caller, handle, model, check string) (planner.Provider, *api.Error) {
 	rt, ok, err := x.g.providers.Routing(x.ctx, handle)
 	if err != nil {
-		return planner.Provider{}, api.AsError(err)
+		return planner.Provider{}, x.unexpected(err)
 	}
 	if !ok || !rt.Enabled || rt.Archived || !caller.AllowsProvider(rt.ID) {
 		return planner.Provider{}, api.Errorf(http.StatusForbidden, "provider_not_allowed",

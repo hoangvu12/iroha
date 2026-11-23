@@ -45,7 +45,10 @@ type Rule struct {
 	Outcome        Outcome           `json:"outcome" enum:"invalid,cooling_key,cooling_key_model,model_gap,retry_elsewhere,fail_request" doc:"What the failure means; see the Key States section of /skill.md."`
 	CoolingSeconds int               `json:"cooling_seconds,omitempty" doc:"For cooling outcomes: how long to cool when the response names no reset time. Default 60 s, doubling on each repeat up to 1 h."`
 	Reset          []string          `json:"reset,omitempty" doc:"For cooling outcomes: where the response names its reset time, tried in order before the Retry-After header: header:<name>, json:<dotted.path>, or body:<regexp> whose first group captures it from the body text. Values may be seconds to wait, a Unix time (seconds or milliseconds), an RFC 3339 or HTTP date, or a duration such as 6m0s."`
+	Free           bool              `json:"free,omitempty" doc:"The refusal is instant and says nothing against the key (a balance too small for this one request), so the Attempt uses none of the Request's max_attempts; at most 20 per Request are free, and the time budget still applies. Not for fail_request."`
 }
+
+const MaxFreeAttempts = 20
 
 func (r Rule) Scoped() bool { return r.Provider != "" || r.Host != "" }
 
@@ -71,6 +74,7 @@ type Decision struct {
 	// for an error inside a 2xx answer the status that error stands for; 0
 	// when no response arrived.
 	Status int
+	Free   bool
 }
 
 const MaxBody = 16 << 10
@@ -164,6 +168,9 @@ func compile(r Rule) (compiled, error) {
 	}
 	if (r.CoolingSeconds != 0 || len(r.Reset) > 0) && !r.Outcome.Cools() {
 		return fail("cooling_seconds and reset apply only to the cooling outcomes")
+	}
+	if r.Free && !r.Outcome.Retries() {
+		return fail("free applies only to outcomes that try another key, not fail_request")
 	}
 	for _, s := range r.Status {
 		p, ok := parseStatus(s)
@@ -271,7 +278,7 @@ func (s *Set) Classify(f Failure, now time.Time) Decision {
 	for i := range s.rules {
 		c := &s.rules[i]
 		if c.matches(f, in) {
-			d := Decision{Rule: c.Name, Outcome: c.Outcome, Reason: in.reason(f, embedded), Status: f.Status}
+			d := Decision{Rule: c.Name, Outcome: c.Outcome, Reason: in.reason(f, embedded), Status: f.Status, Free: c.Free}
 			if c.Outcome.Cools() {
 				d.ResetAt = resetTime(c.reset, f.Header, in, now)
 				d.Cooling = time.Duration(c.CoolingSeconds) * time.Second

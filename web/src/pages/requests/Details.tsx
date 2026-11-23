@@ -5,7 +5,7 @@ import { rec, RecordLink } from "@/sheets/RecordLink";
 import { TextButton } from "@/ui/Button";
 import { affinityReason } from "./affinity";
 import type { RequestRecord } from "./api";
-import { Fact, failed, longShape, msOrSecs, ProviderLogo, secs, Summary } from "./bits";
+import { Fact, failed, longShape, msOrSecs, ProviderLogo, requestHint, requestLabel, secs, Summary } from "./bits";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -35,6 +35,7 @@ export function RequestDetails({ r, onShowCaptured }: { r: RequestRecord; onShow
               <span className="ml-2">{r.error.message}</span>
             </p>
           )}
+          {requestHint(r) && <p className="mt-1.5 text-fg-muted">{`${requestLabel(r)}: ${requestHint(r)}`}</p>}
           {r.summary && <Summary text={r.summary} className={r.error ? "mt-1.5 text-fg-muted" : ""} />}
         </div>
       )}

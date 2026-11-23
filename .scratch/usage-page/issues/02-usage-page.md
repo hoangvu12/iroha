@@ -70,3 +70,44 @@ Notes:
   - The Requests chip shows local time over UTC buckets.
 - Only one day of history was available, so the 7 d chart shows a single bar. Movers show `New` with previous `$0.00`, the hero deltas are `–`, and "vs previous" was not exercised with real previous-period data. Durations from the fakes are 1–2 ms except in the second batch, so the Health p50s read `1 ms`.
 - Duration axes with values under 1 s read `0 s` on every tick (`31-explore-duration-p90-provider.png`, first batch only).
+
+### Re-verification of 02-usage-page: PASS+NOTES (verifier agent, 2026-11-23)
+
+Ran `iroha-dev.exe --prices fixture --exit-after 3h` and `iroha-dev.exe --prices none` on `feat/usage-page` at `c2ab534`, which includes the fixes `a7c440d` and `c2ab534` (dirty: only the untracked `.scratch/HANDOFF.md`). Before the run: `npm --prefix web run build`, then `go build ./cmd/iroha-dev`; seed demo, `"ui": true`. Same traffic driver and Gateway Keys (`vu`, `manh`, `studyon`) as before:
+- **12:00 UTC hour:** 41 successes, then a 429, a 5xx, a 400 and a Caller that left.
+- **13:00 UTC hour:** 20 `slow` successes from `vu`, `manh` and `studyon` only, so `laptop`, `ci` and `friend` have no value in that hour, then again a 429, a 5xx and a 400.
+- **The other 23 hours** of the 24 h range are empty.
+
+Everything ran on localhost.
+
+`go vet ./...` → exit 0. `go test -count=1 ./...` → exit 0 (37 packages ok). `npm --prefix web test` → `Test Files 85 passed (85)`, `Tests 521 passed (521)`.
+
+1. **The Explore Line chart with empty buckets, for an additive metric (cost): PASS.** My repro was `/usage?tab=explore&range=24h&metric=cost&group=caller&per=hour&chart=line`; the API has `laptop` and `ci` at 12:00 only.
+   - Paths at `Now` (y=273.047 is $0, y=55 is the top value): `var(--chart-4)` (laptop) ends `1018,273.047`, i.e. $0, and Other (ci + friend) ends `1018,273.047`. vu ends `1018,215.693` ($1.68), manh ends `1018,165.228` ($3.16).
+   - The empty hours before 12:00 sit on $0: every path starts `M0,273.047`.
+   - The result is the same after switching Bar → Line in place (`r2-35`). Nothing climbs to the top any more (`r2-30-explore-cost-caller-line.png`).
+2. **The same for a rate (success rate): PASS.** `…metric=success_rate&group=caller&per=hour&chart=line`. API: ci, friend and laptop have 12:00 only; manh has 12:00 (0.923) and 13:00 (0.875).
+   - Paths: ci `M975.583,24.822Z`, friend `M975.583,24.822Z`, laptop `M975.583,35.165Z`, manh `M975.583,43.917L1018,55.851`.
+   - Circles: `chart-1@976,25`, `chart-2@976,25`, `chart-3@976,35`.
+   - So the three single-hour Callers are drawn as dots at 12:00 and nothing at 13:00, and manh is a line from 12:00 to 13:00. The empty hours are blank, not 0 (`r2-31`).
+   - Dot mode agrees: 4 dots at 12:00 and one (manh, `chart-4`) at 13:00 (`r2-34`). Duration P90 by Provider on Line runs from ~0 at 12:00 to 1.2–2.3 s at 13:00 (`r2-33`).
+3. **Explore's time axis keeps empty buckets: PASS.** All three Explore charts at 24 h per hour have 9 axis labels: `20:00 23:00 02:00 05:00 08:00 11:00 14:00 17:00 Now`. That covers the 25 `range.buckets`, where before the fix the chart had 1 or 2 columns. In Bar mode the 12:00 and 13:00 bars sit at the right end of a 24 h axis (`r2-32`). The hourly table shows only the `24 hours` column, because `LegendTable` lists one column per bucket only up to 14 buckets.
+4. **Duplicate short model names are shown in full: PASS.** The Models table now reads `zai/glm-4.6` and `glm-4.6`, `gemini/gemini-2.5-flash` and `gemini-2.5-flash`, `groq/llama-3.3-70b` and `llama-3.3-70b`. Names that don't collide stay short (`gpt-5`, `claude-sonnet-4-5`). The button labels follow: `Cost of zai/glm-4.6: $0.42 at list price` and `Cost of glm-4.6: <$0.01 at list price`, `Cost of groq/llama-3.3-70b: unpriced` (`r2-10`).
+5. **Phone 24 h axis labels: PASS.** At 390×844 the 24 h axis reads `19:00 00:00 05:00 10:00 15:00 Now` on Overview, Health and Explore, with no overlap (`r2-40`, `r2-41`, `r2-42`). 7 d reads `16 18 20 22 Today` (`r2-43`). The bottom bar still reads `Providers | Keys | Requests | Usage | Chat`.
+6. **"–" when prices aren't loaded: PASS.** With the `--prices none` launcher, every Models cost cell reads `–`, and `Unpriced` appears 0 times. The hero still reads `Cost at list price – Prices not loaded`, and the warning is unchanged (`r2-50`).
+7. **The price card shows $0.125: PASS.** Hovering gpt-5's cost shows `Cache read 752.56K × $0.125 $0.09`, next to `Input 1.35M × $1.25 $1.69` and `Output 210.42K × $10.00 $2.10` (`r2-11`).
+8. **View Requests from the current bucket ends at the bucket's end: PASS.**
+   - At 12:19 UTC: gpt-5 `Now` → `/requests?model=openai/gpt-5&from=2026-11-23T12:00:00.000Z&to=2026-11-23T13:00:00.000Z`, chip `Time is Nov 23, 19:00 – 20:00`, `Requests 12`.
+   - At 13:01 UTC: claude-sonnet-4-5 `Now` → `from=…13:00:00.000Z&to=…14:00:00.000Z`, chip `20:00 – 21:00`, `Requests 4` = menu `4`, `$3.06`, `880K` (`r2-12`, `r2-13`).
+9. **Spot checks:**
+   - **Overview: PASS.** The hero reads `$7.76 / 77 / 5.9M`. The legend reads `gpt-5 50% · claude-sonnet-4-5 35% · claude-haiku-4-5 7% · Other, 17 models 8%`, and only the current hour is hatched.
+   - **Health: PASS.** The hero reads `Failed 5 · Succeeded 93.5% · Retried 4`, and the legend `Provider error 2 · Rate limited 1 · Refused 1 · Other 1`. The Providers table is there, and `Upstream Keys over time 5 of 22 keys had trouble` and `Failure Rules 3 rules matched 9 Attempts` are collapsed (`r2-20`).
+   - **The bar menu: PASS**, as in 8.
+   - `problems: []` on every page.
+
+Screenshots: `C:\Users\ADMIN\iroha-design\usage-verify\r2-*.png`. Scripts: `scripts\r2.cjs`, `scripts\tail.cjs`.
+
+Notes:
+- **Not exercised:** a gap between two non-adjacent hours with data on both sides. My two hours were adjacent (12:00 and 13:00 UTC), so the 23 empty hours were all before the first. Empty buckets in the middle use the same code path (`range.buckets` filled with 0 for cost, blank for rates).
+- **Table durations still lose sub-second values.** Explore's table shows values under a second as `0.0 s` (groq `0.0 s` at 2–5 ms), while the axis now reads `1 ms … 5 ms`.
+- **Rate metrics draw only the top 4 groups.** On rate metrics the chart draws the 4 groups with the highest values (ci, friend, laptop, manh by success rate); vu and studyon, the lowest, appear only in the table. That is how it worked before the fixes; I mention it because for success rate the worst Callers are the ones you'd want on the chart.

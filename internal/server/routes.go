@@ -27,6 +27,7 @@ import (
 	"github.com/hoangvu12/iroha/internal/session"
 	"github.com/hoangvu12/iroha/internal/settings"
 	"github.com/hoangvu12/iroha/internal/testchat"
+	"github.com/hoangvu12/iroha/internal/usagestats"
 	"github.com/hoangvu12/iroha/internal/webui"
 )
 
@@ -51,6 +52,7 @@ func (s *Server) routes() []api.Route {
 		s.gateway().PreviewRoutes(),
 		s.gateway().ClassifyRoutes(),
 		providers.OverviewRoutes(s.db),
+		usagestats.Routes(usagestats.Options{DB: s.db, Prices: s.modelsDevSource(), Rules: s.rules.Set, Logs: s.logs}),
 		s.gateway().TestRoutes(),
 		testchat.Routes(s.models(), gatewaykeys.New(s.db), s.db),
 		logos.Routes(s.logos(), logos.Lookups{
@@ -121,7 +123,14 @@ func (s *Server) gateway() *gateway.Gateway {
 func (s *Server) models() *models.Store {
 	if s.modelStore == nil {
 		s.modelStore = models.New(models.Options{DB: s.db, Log: s.log, HTTPClient: s.httpc, Providers: providers.New(s.db), Keys: gatewaykeys.New(s.db), Pools: pools.New(s.db),
-			ModelsDev: modelmeta.NewSource(modelmeta.SourceOptions{Bases: s.opts.Config.ModelsDev, HTTPClient: s.httpc, Clock: s.clock, Log: s.log})})
+			ModelsDev: s.modelsDevSource()})
 	}
 	return s.modelStore
+}
+
+func (s *Server) modelsDevSource() *modelmeta.Source {
+	if s.modelsDev == nil {
+		s.modelsDev = modelmeta.NewSource(modelmeta.SourceOptions{Bases: s.opts.Config.ModelsDev, HTTPClient: s.httpc, Clock: s.clock, Log: s.log})
+	}
+	return s.modelsDev
 }

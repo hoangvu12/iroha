@@ -9,54 +9,67 @@ import (
 )
 
 type Catalog struct {
-	byBrand      map[string]*index
-	byMakerModel *index
-	byModelPart  *index
+	brands *brands
+	makers *makers
+}
+
+// brands is api.json: per brand, the facts and the prices of its models.
+type brands struct {
+	facts  map[string]*index[Facts]
+	prices map[string]*index[Price]
+}
+
+// makers is models.json: facts and keys (maker/model, lower case) by the
+// full ID and by the model part alone.
+type makers struct {
+	byMakerModel, byModelPart   *index[Facts]
+	keyByMakerModel, keyByModel *index[string]
 }
 
 func (c *Catalog) Size() int {
 	if c == nil {
 		return 0
 	}
-	n := len(c.byMakerModel.exact)
-	for _, b := range c.byBrand {
+	n := len(c.makers.byMakerModel.exact)
+	for _, b := range c.brands.facts {
 		n += len(b.exact)
 	}
 	return n
 }
 
-type index struct {
-	exact    map[string][]Facts
-	dashed   map[string][]Facts
-	releases map[bareName][]Facts
+type index[T any] struct {
+	exact    map[string][]T
+	dashed   map[string][]T
+	releases map[bareName][]T
 }
 
-func newIndex() *index {
-	return &index{exact: map[string][]Facts{}, dashed: map[string][]Facts{}, releases: map[bareName][]Facts{}}
+func newIndex[T any]() *index[T] {
+	return &index[T]{exact: map[string][]T{}, dashed: map[string][]T{}, releases: map[bareName][]T{}}
 }
 
-func (x *index) add(id string, f Facts) {
-	x.exact[id] = append(x.exact[id], f)
-	x.dashed[dashed(id)] = append(x.dashed[dashed(id)], f)
+func (x *index[T]) add(id string, v T) {
+	x.exact[id] = append(x.exact[id], v)
+	x.dashed[dashed(id)] = append(x.dashed[dashed(id)], v)
 	for _, base := range releasedAs(id) {
-		x.releases[base] = append(x.releases[base], f)
+		x.releases[base] = append(x.releases[base], v)
 	}
 }
 
-func (x *index) find(id string) (Facts, bool) {
+func (x *index[T]) find(id string, same func(a, b T) bool) (T, bool) {
+	var zero T
 	if x == nil {
-		return Facts{}, false
+		return zero, false
 	}
-	for _, c := range [][]Facts{x.exact[id], x.dashed[dashed(id)], x.releaseOf(id)} {
+	for _, c := range [][]T{x.exact[id], x.dashed[dashed(id)], x.releaseOf(id)} {
 		if len(c) == 0 {
 			continue
 		}
-		return unique(c)
+		return unique(c, same)
 	}
-	return Facts{}, false
+	return zero, false
 }
 
-func (x *index) releaseOf(name string) []Facts {
+func (x *index[T]) releaseOf(name string) []T {
 	base, ok := asBareName(name)
 	if !ok {
 		return nil
@@ -64,15 +77,19 @@ func (x *index) releaseOf(name string) []Facts {
 	return x.releases[base]
 }
 
-func unique(c []Facts) (Facts, bool) {
-	first := c[0].String()
-	for _, f := range c[1:] {
-		if f.String() != first {
-			return Facts{}, false
+func unique[T any](c []T, same func(a, b T) bool) (T, bool) {
+	for _, v := range c[1:] {
+		if !same(c[0], v) {
+			var zero T
+			return zero, false
 		}
 	}
 	return c[0], true
 }
+
+func sameFacts(a, b Facts) bool { return a.String() == b.String() }
+
+func sameKey(a, b string) bool { return a == b }
 
 func dashed(s string) string {
 	if !strings.Contains(s, ".") {
@@ -149,20 +166,20 @@ func (c *Catalog) Lookup(brand, model string) Facts {
 	}
 	id := strings.ToLower(strings.TrimSpace(model))
 	var layers []Facts
-	if b := c.byBrand[strings.ToLower(brand)]; b != nil {
-		if f, ok := b.find(id); ok {
+	if b := c.brands.facts[strings.ToLower(brand)]; b != nil {
+		if f, ok := b.find(id, sameFacts); ok {
 			layers = append(layers, f)
-		} else if f, ok := b.find(stripVariant(id)); ok {
+		} else if f, ok := b.find(stripVariant(id), sameFacts); ok {
 			layers = append(layers, f)
 		}
 	}
 	var maker Facts
 	found := false
 	if strings.Contains(id, "/") {
-		maker, found = c.byMakerModel.find(stripVariant(id))
+		maker, found = c.makers.byMakerModel.find(stripVariant(id), sameFacts)
 	}
 	if !found {
-		maker, found = c.byModelPart.find(modelPart(id))
+		maker, found = c.makers.byModelPart.find(modelPart(id), sameFacts)
 	}
 	if found {
 		layers = append(layers, maker)
@@ -184,12 +201,12 @@ func stripVariant(id string) string {
 var ErrEmpty = errors.New("the catalog names no model")
 
 // parseProviders reads api.json: {"<brand>": {"models": {"<key>": Model}}}.
-func parseProviders(body []byte) (map[string]*index, error) {
+func parseProviders(body []byte) (*brands, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(bytes.TrimSpace(body), &top); err != nil {
 		return nil, err
 	}
-	out := map[string]*index{}
+	out := &brands{facts: map[string]*index[Facts]{}, prices: map[string]*index[Price]{}}
 	n := 0
 	for brand, raw := range top {
 		var p struct {
@@ -198,16 +215,19 @@ func parseProviders(body []byte) (map[string]*index, error) {
 		if json.Unmarshal(raw, &p) != nil || p.Models == nil {
 			continue
 		}
-		x := newIndex()
+		brand = strings.ToLower(brand)
+		facts, prices := newIndex[Facts](), newIndex[Price]()
 		for key, m := range p.Models {
-			id, f, ok := entry(key, m)
-			if !ok {
-				continue
+			if id, f, ok := entry(key, m); ok {
+				facts.add(id, f)
+				n++
 			}
-			x.add(id, f)
-			n++
+			if id, pr, ok := priceEntry(brand, key, m); ok {
+				prices.add(id, pr)
+				n++
+			}
 		}
-		out[strings.ToLower(brand)] = x
+		out.facts[brand], out.prices[brand] = facts, prices
 	}
 	if n == 0 {
 		return nil, ErrEmpty
@@ -216,29 +236,37 @@ func parseProviders(body []byte) (map[string]*index, error) {
 }
 
 // parseMakers reads models.json: {"<maker>/<model>": Model}.
-func parseMakers(body []byte) (byMakerModel, byModelPart *index, err error) {
+func parseMakers(body []byte) (*makers, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(bytes.TrimSpace(body), &top); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	byMakerModel, byModelPart = newIndex(), newIndex()
+	out := emptyMakers()
 	for key, m := range top {
-		_, f, ok := entry(key, m)
-		if !ok {
+		var obj map[string]any
+		if json.Unmarshal(m, &obj) != nil || obj == nil {
 			continue
 		}
 		id := strings.ToLower(strings.TrimSpace(key))
-		byMakerModel.add(id, f)
 		_, model, found := strings.Cut(id, "/")
 		if !found {
 			model = id
 		}
-		byModelPart.add(model, f)
+		if found {
+			out.keyByMakerModel.add(id, id)
+			out.keyByModel.add(model, id)
+		}
+		_, f, ok := entry(key, m)
+		if !ok {
+			continue
+		}
+		out.byMakerModel.add(id, f)
+		out.byModelPart.add(model, f)
 	}
-	if len(byMakerModel.exact) == 0 {
-		return nil, nil, ErrEmpty
+	if len(out.byMakerModel.exact) == 0 {
+		return nil, ErrEmpty
 	}
-	return byMakerModel, byModelPart, nil
+	return out, nil
 }
 
 func entry(key string, raw json.RawMessage) (string, Facts, bool) {
@@ -266,18 +294,22 @@ func NewCatalog(providersJSON, makersJSON []byte) (*Catalog, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.byBrand = b
+		c.brands = b
 	}
 	if makersJSON != nil {
-		m, p, err := parseMakers(makersJSON)
+		m, err := parseMakers(makersJSON)
 		if err != nil {
 			return nil, err
 		}
-		c.byMakerModel, c.byModelPart = m, p
+		c.makers = m
 	}
 	return c, nil
 }
 
 func emptyCatalog() *Catalog {
-	return &Catalog{byBrand: map[string]*index{}, byMakerModel: newIndex(), byModelPart: newIndex()}
+	return &Catalog{brands: &brands{facts: map[string]*index[Facts]{}, prices: map[string]*index[Price]{}}, makers: emptyMakers()}
+}
+
+func emptyMakers() *makers {
+	return &makers{byMakerModel: newIndex[Facts](), byModelPart: newIndex[Facts](), keyByMakerModel: newIndex[string](), keyByModel: newIndex[string]()}
 }

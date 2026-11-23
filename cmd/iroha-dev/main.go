@@ -53,6 +53,10 @@ Flags:
   --keep             keep the temporary data dir on exit
   --exit-after D     stop by itself after D (default 2h; 0 never)
   --owner-password P the Owner password to set (default iroha-dev-password)
+  --prices none|fixture
+                     none (default): models.dev is off, so the Usage page prices nothing;
+                     fixture: a small models.dev catalog served on localhost (prices of
+                     the demo models, some left unpriced) so the Usage page shows costs
 
 The UI is served only when internal/webui/dist was built before this binary:
   npm --prefix web ci && npm --prefix web run build
@@ -65,6 +69,7 @@ type options struct {
 	keep          bool
 	exitAfter     time.Duration
 	ownerPassword string
+	prices        string
 }
 
 func parse(args []string, stderr io.Writer) (options, error) {
@@ -78,6 +83,7 @@ func parse(args []string, stderr io.Writer) (options, error) {
 	fs.BoolVar(&o.keep, "keep", false, "")
 	fs.DurationVar(&o.exitAfter, "exit-after", 2*time.Hour, "")
 	fs.StringVar(&o.ownerPassword, "owner-password", "iroha-dev-password", "")
+	fs.StringVar(&o.prices, "prices", "none", "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(stderr, usage)
@@ -90,6 +96,9 @@ func parse(args []string, stderr io.Writer) (options, error) {
 	}
 	if o.seed != "demo" && o.seed != "none" {
 		return o, fmt.Errorf("--seed must be demo or none, not %q", o.seed)
+	}
+	if o.prices != "none" && o.prices != "fixture" {
+		return o, fmt.Errorf("--prices must be none or fixture, not %q", o.prices)
 	}
 	if o.port < 0 || o.port > 65535 {
 		return o, fmt.Errorf("--port must be from 0 (a free port) to 65535, not %d", o.port)
@@ -129,6 +138,7 @@ type Output struct {
 	MakeFail      MakeFail          `json:"make_fail"`
 	Seed          string            `json:"seed"`
 	Seeded        *Seeded           `json:"seeded,omitempty"`
+	Prices        string            `json:"prices"` // "none", or the URL of the fixture models.dev catalog
 	DataDir       string            `json:"data_dir"`
 	DeletedOnExit bool              `json:"deleted_on_exit"`
 	LogFile       string            `json:"log_file"`
@@ -208,6 +218,17 @@ func run(ctx context.Context, o options, clk clock.Clock, stdout, stderr io.Writ
 	}
 	defer logFile.Close()
 
+	var modelsDev []string
+	pricesAt := "none"
+	if o.prices == "fixture" {
+		url, stop, err := servePrices()
+		if err != nil {
+			return err
+		}
+		defer stop()
+		modelsDev, pricesAt = []string{url}, url
+	}
+
 	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(o.port))
 	if err != nil {
 		if o.port != 0 {
@@ -217,7 +238,7 @@ func run(ctx context.Context, o options, clk clock.Clock, stdout, stderr io.Writ
 	}
 	app, err := server.New(ctx, server.Options{
 		Config: config.Config{
-			DataDir: dir, Addr: ln.Addr().String(), LogFormat: "json", DrainTimeout: 5 * time.Second,
+			DataDir: dir, Addr: ln.Addr().String(), LogFormat: "json", DrainTimeout: 5 * time.Second, ModelsDev: modelsDev,
 		},
 		Version:    "dev",
 		Clock:      clk,
@@ -258,7 +279,7 @@ func run(ctx context.Context, o options, clk clock.Clock, stdout, stderr io.Writ
 			Routes:     fakeupstream.ControlHelp,
 			KeyMarkers: "an Upstream Key whose secret holds fail<status> (sk-demo-fail401, sk-demo-fail429) always gets that status from every fake",
 		},
-		Seed: o.seed, DataDir: dir, DeletedOnExit: deleteOnExit, LogFile: logPath,
+		Seed: o.seed, Prices: pricesAt, DataDir: dir, DeletedOnExit: deleteOnExit, LogFile: logPath,
 	}
 	for sh, u := range fakes {
 		out.Fakes[string(sh)] = Fake{URL: u.URL(), Control: u.ControlURL()}

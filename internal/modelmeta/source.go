@@ -55,10 +55,9 @@ type Source struct {
 }
 
 type catalogFile struct {
-	base, etag   string
-	byBrand      map[string]*index
-	byMakerModel *index
-	byModelPart  *index
+	base, etag string
+	brands     *brands
+	makers     *makers
 }
 
 func NewSource(o SourceOptions) *Source {
@@ -135,6 +134,28 @@ func (s *Source) Catalog(ctx context.Context) (*Catalog, error) {
 	return cat, nil
 }
 
+// Snapshot is the catalog as Catalog returns it, with when it was last read
+// successfully (zero: never) and the error of the last read, if it failed.
+type Snapshot struct {
+	Enabled     bool
+	Catalog     *Catalog
+	RefreshedAt time.Time
+	Err         error
+}
+
+// Snapshot reads the catalog like Catalog (so it may read models.dev) and
+// says how fresh it is. The zero Snapshot when the Source is off.
+func (s *Source) Snapshot(ctx context.Context) Snapshot {
+	if !s.Enabled() {
+		return Snapshot{}
+	}
+	cat, err := s.Catalog(ctx)
+	s.mu.Lock()
+	at := s.loadedAt
+	s.mu.Unlock()
+	return Snapshot{Enabled: true, Catalog: cat, RefreshedAt: at, Err: err}
+}
+
 func (s *Source) load(ctx context.Context, prev map[string]*catalogFile) (map[string]*catalogFile, *Catalog, error) {
 	files := map[string]*catalogFile{}
 	var errs []string
@@ -153,10 +174,10 @@ func (s *Source) load(ctx context.Context, prev map[string]*catalogFile) (map[st
 	}
 	cat := emptyCatalog()
 	if f := files[fileProviders]; f != nil {
-		cat.byBrand = f.byBrand
+		cat.brands = f.brands
 	}
 	if f := files[fileMakers]; f != nil {
-		cat.byMakerModel, cat.byModelPart = f.byMakerModel, f.byModelPart
+		cat.makers = f.makers
 	}
 	return files, cat, nil
 }
@@ -217,9 +238,9 @@ func (s *Source) get(ctx context.Context, u, base, name string, prev *catalogFil
 	f := &catalogFile{base: base, etag: resp.Header.Get("ETag")}
 	switch name {
 	case fileProviders:
-		f.byBrand, err = parseProviders(body)
+		f.brands, err = parseProviders(body)
 	default:
-		f.byMakerModel, f.byModelPart, err = parseMakers(body)
+		f.makers, err = parseMakers(body)
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("not a models.dev catalog: %w", err)

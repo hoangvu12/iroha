@@ -148,6 +148,7 @@ func TestBadFlagsSayWhatToDo(t *testing.T) {
 		"--seed=lots":          "--seed must be demo or none",
 		"--port=70000":         "--port must be from 0",
 		"--owner-password=abc": "at least 8 characters",
+		"--prices=live":        "--prices must be none or fixture",
 		"--nope":               "run with --help",
 		"extra":                "run with --help",
 	} {
@@ -171,5 +172,21 @@ func TestATakenPortIsNamed(t *testing.T) {
 	err := run(ctx, o, clock.Real{}, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "pass another --port") {
 		t.Fatalf("second launcher on port %s: %v", port, err)
+	}
+}
+
+func TestTheFixturePricesShowCostOnTheUsagePage(t *testing.T) {
+	out, _ := launch(t, "--prices", "fixture", "--exit-after", "0")
+	if !strings.HasPrefix(out.Prices, "http://127.0.0.1:") {
+		t.Fatalf("prices = %q", out.Prices)
+	}
+	code, o := call(t, "GET", out.BaseURL+"/api/usage/overview?since=24h", out.AdminToken, nil)
+	prices, _ := o["prices"].(map[string]any)
+	totals, _ := o["totals"].(map[string]any)
+	if code != 200 || prices["loaded"] != true || totals["cost"] == nil || totals["cost"].(float64) <= 0 || totals["unpriced_models"].(float64) < 1 {
+		t.Fatalf("overview %d: prices %v totals %v", code, prices, totals)
+	}
+	if plain, _ := launch(t, "--seed", "none", "--exit-after", "0"); plain.Prices != "none" {
+		t.Fatalf("default prices = %q", plain.Prices)
 	}
 }

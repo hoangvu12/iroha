@@ -57,7 +57,7 @@ export function RequestsFeed({ paging: forced }: { paging?: FeedPaging }) {
   const [live, setLive] = useState(true);
   const feed = useRequestFeed(url.query, live);
   const stats = useRequestStats(url.query, live);
-  const options = useFilterOptions(url.rangeInfo.since);
+  const options = useFilterOptions(url.rangeInfo.since, url.window);
   const pages = feed.pages;
   const rows = feed.rows;
   const loaded = pages.data ? rows : undefined;
@@ -325,11 +325,11 @@ function Toolbar({
           <div className="flex-1" />
           <Menu>
             <MenuTrigger className={buttonClass("secondary", "md", "gap-1.5")} aria-label={`Time: ${url.rangeInfo.label}`}>
-              {url.rangeInfo.label}
+              {url.window ? "Custom range" : url.rangeInfo.label}
               <ChevronDown size={15} aria-hidden className="text-fg-muted" />
             </MenuTrigger>
             <MenuContent>
-              <MenuRadioGroup value={url.range} onValueChange={(v) => url.setRange(v as typeof url.range)}>
+              <MenuRadioGroup value={url.window ? "" : url.range} onValueChange={(v) => url.setRange(v as typeof url.range)}>
                 {RANGES.map((r) => (
                   <MenuRadioItem key={r.id} value={r.id}>
                     {r.label}
@@ -451,8 +451,8 @@ function FilterMenu({
         </MenuRadioGroup>
       </SubMenu>
       {phone && (
-        <SubMenu label="Time" value={url.rangeInfo.label}>
-          <MenuRadioGroup value={url.range} onValueChange={(v) => url.setRange(v as typeof url.range)}>
+        <SubMenu label="Time" value={url.window ? "Custom range" : url.rangeInfo.label}>
+          <MenuRadioGroup value={url.window ? "" : url.range} onValueChange={(v) => url.setRange(v as typeof url.range)}>
             {RANGES.map((r) => (
               <MenuRadioItem key={r.id} value={r.id}>
                 {r.label}
@@ -492,6 +492,7 @@ function filterChips(url: RequestsUrl, options?: FilterOptions) {
   if (f.pool) add("pool", `Pool is ${f.pool}`);
   if (f.model) add("model", `Model is ${f.model}`);
   if (f.status) add("status", `Status is ${status}`);
+  if (url.window) chips.push({ label: `Time is ${url.window.label}`, onRemove: url.clearWindow });
   return chips;
 }
 

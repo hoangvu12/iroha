@@ -12,6 +12,7 @@ import { ThemeProvider } from "./theme";
 const ProvidersPage = lazy(() => import("@/pages/providers"));
 const GatewayKeysPage = lazy(() => import("@/pages/gateway-keys"));
 const RequestsPage = lazy(() => import("@/pages/requests"));
+const UsagePage = lazy(() => import("@/pages/usage"));
 const SettingsPage = lazy(() => import("@/pages/settings"));
 const ChatPage = lazy(() => import("@/pages/chat"));
 const StatesPage = lazy(() => import("@/pages/states"));
@@ -43,6 +44,7 @@ export function App() {
                     <Route path="providers/*" element={<ProvidersPage />} />
                     <Route path="gateway-keys/*" element={<GatewayKeysPage />} />
                     <Route path="requests/*" element={<RequestsPage />} />
+                    <Route path="usage/*" element={<UsagePage />} />
                     <Route path="settings/*" element={<SettingsPage />} />
                     <Route path="chat/*" element={<ChatPage />} />
                     <Route path="states" element={<StatesPage />} />

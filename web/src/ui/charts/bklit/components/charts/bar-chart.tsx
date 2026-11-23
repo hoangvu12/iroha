@@ -89,6 +89,8 @@ export interface BarChartProps {
   stacked?: boolean;
   /** Gap between stacked bar segments in pixels. Default: 0 */
   stackGap?: number;
+  /** Round the value axis to about this many ticks, so its top lands on a grid line. Default: d3 default (10). */
+  valueTicks?: number;
   /** When set, tooltip Y positions snap to the top square center (shape variant). */
   squareSnap?: { squareGap: number; groupGap?: number; fit?: boolean };
   /** Child components (Bar, Grid, ChartTooltip, etc.). Optional — omit for a
@@ -178,6 +180,7 @@ interface ChartInnerProps {
   orientation: BarOrientation;
   stacked: boolean;
   stackGap: number;
+  valueTicks?: number;
   squareSnap?: { squareGap: number; groupGap?: number; fit?: boolean };
   children: ReactNode;
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -209,6 +212,7 @@ const ChartCore = memo(function ChartCore({
   orientation,
   stacked,
   stackGap,
+  valueTicks,
   squareSnap,
   children,
   containerRef,
@@ -288,9 +292,9 @@ const ChartCore = memo(function ChartCore({
     const range = isHorizontal ? [0, innerWidth] : [innerHeight, 0];
     return scaleLinear()
       .domain(resolveBarValueDomain(valueExtents))
-      .nice()
+      .nice(valueTicks)
       .range(range);
-  }, [innerWidth, innerHeight, valueExtents, isHorizontal]);
+  }, [innerWidth, innerHeight, valueExtents, isHorizontal, valueTicks]);
 
   const yScales = useMemo(() => {
     if (isHorizontal) {
@@ -696,6 +700,7 @@ export function BarChart({
   orientation = "vertical",
   stacked = false,
   stackGap = 0,
+  valueTicks,
   squareSnap,
   children,
   onPhaseChange,
@@ -731,6 +736,7 @@ export function BarChart({
               squareSnap={squareSnap}
               stacked={stacked}
               stackGap={stackGap}
+              valueTicks={valueTicks}
               status={status}
               width={width}
               xDataKey={xDataKey}

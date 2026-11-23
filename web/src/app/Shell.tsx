@@ -188,7 +188,7 @@ function TabBar() {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
     >
       {NAV.map((item) => {
         const to = item.to ?? "/chat";
@@ -204,7 +204,7 @@ function TabBar() {
             )}
           >
             <Icon size={23} strokeWidth={active ? 2 : 1.6} />
-            {item.label}
+            {item.short ?? item.label}
           </NavLink>
         );
       })}

@@ -4,7 +4,7 @@ import { Tabs as Root, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-s
 import { cn } from "./cn";
 import { ScrollArea } from "./ScrollArea";
 
-type Variant = "underline" | "segmented";
+type Variant = "underline" | "segmented" | "cards";
 const VariantContext = createContext<Variant>("underline");
 
 export function Tabs(props: ComponentProps<typeof Root>) {
@@ -12,6 +12,16 @@ export function Tabs(props: ComponentProps<typeof Root>) {
 }
 
 export function TabList({ label, variant = "underline", className, children }: { label: string; variant?: Variant; className?: string; children: ReactNode }) {
+  if (variant === "cards")
+    return (
+      <VariantContext.Provider value="cards">
+        <ScrollArea axis="x" bars={false} className={className}>
+          <TabsList aria-label={label} className="flex w-max min-w-full">
+            {children}
+          </TabsList>
+        </ScrollArea>
+      </VariantContext.Provider>
+    );
   if (variant === "segmented")
     return (
       <VariantContext.Provider value="segmented">
@@ -36,6 +46,8 @@ export function TabList({ label, variant = "underline", className, children }: {
 const tabClass: Record<Variant, string> = {
   underline:
     "whitespace-nowrap pb-2.5 text-[15px] text-fg-muted transition-colors duration-hover ease-[ease] hover:text-fg data-selected:text-fg focus-visible:-outline-offset-2",
+  cards:
+    "flex min-w-36 flex-1 flex-col items-start gap-0.5 bg-subtle px-5 py-4 text-left text-fg-muted transition-colors duration-hover ease-[ease] hover:bg-muted/60 data-selected:bg-bg data-selected:text-fg focus-visible:-outline-offset-2",
   segmented:
     "relative flex h-8 flex-1 items-center justify-center whitespace-nowrap rounded-md px-4 text-[14.5px] text-fg-muted transition-colors duration-hover ease-[ease] hover:text-fg data-selected:font-medium data-selected:text-fg",
 };

@@ -100,6 +100,13 @@ export interface BarProps {
   valueLabelPosition?: BarValueLabelPosition;
   /** Optional class for value labels. */
   valueLabelClassName?: string;
+  /** Iroha: runs when a bar is clicked or tapped, with its data index and the bar's element. */
+  onBarClick?: (index: number, element: SVGRectElement) => void;
+  /** Iroha: bars whose index passes are drawn again on top in `hatchFill`, a pattern. */
+  hatched?: (index: number) => boolean;
+  hatchFill?: string;
+  /** Iroha: once revealed, bars move to new data with this transition instead of jumping. */
+  morphTransition?: Transition;
 }
 
 interface BarInnerProps extends BarProps {
@@ -133,6 +140,8 @@ interface AnimatedBarProps {
   labelY: number;
   labelTransform?: string;
   valueLabelClassName?: string;
+  hatchFill?: string;
+  onClick?: (e: React.MouseEvent<SVGRectElement>) => void;
 }
 
 function AnimatedBar({
@@ -158,6 +167,8 @@ function AnimatedBar({
   labelY,
   labelTransform,
   valueLabelClassName,
+  hatchFill,
+  onClick,
 }: AnimatedBarProps) {
   const enterAnim = transitionWithDelay(enterTransition, index * staggerDelay);
   const label = valueLabel ? (
@@ -191,13 +202,30 @@ function AnimatedBar({
           height={height}
           initial={{ opacity: 0, filter: "blur(2px)" }}
           key={`fade-${index}-${revealEpoch}`}
+          onClick={onClick}
           rx={rx}
           ry={ry}
+          style={onClick ? { cursor: "pointer" } : undefined}
           transition={enterAnim}
           width={width}
           x={x}
           y={y}
         />
+        {hatchFill ? (
+          <m.rect
+            animate={{ opacity: 1 }}
+            fill={hatchFill}
+            height={height}
+            initial={{ opacity: 0 }}
+            pointerEvents="none"
+            rx={rx}
+            ry={ry}
+            transition={enterAnim}
+            width={width}
+            x={x}
+            y={y}
+          />
+        ) : null}
         {label}
       </g>
     );
@@ -220,10 +248,23 @@ function AnimatedBar({
         fill={fill}
         initial={initial}
         key={`grow-${index}-${revealEpoch}`}
+        onClick={onClick}
         rx={rx}
         ry={ry}
+        style={onClick ? { cursor: "pointer" } : undefined}
         transition={enterAnim}
       />
+      {hatchFill ? (
+        <m.rect
+          animate={target}
+          fill={hatchFill}
+          initial={initial}
+          pointerEvents="none"
+          rx={rx}
+          ry={ry}
+          transition={enterAnim}
+        />
+      ) : null}
       {label}
     </g>
   );
@@ -250,6 +291,7 @@ const STATIC_BAR_STYLE = {
   transition: "opacity 0.15s ease-in-out",
 } as const;
 const STATIC_LABEL_STYLE = { transition: "opacity 0.15s ease-in-out" } as const;
+const CLICKABLE_BAR_STYLE = { ...STATIC_BAR_STYLE, cursor: "pointer" } as const;
 
 interface StaticBarProps {
   geometry: BarGeometry;
@@ -257,6 +299,9 @@ interface StaticBarProps {
   opacity: number;
   valueLabelColor: string;
   valueLabelClassName?: string;
+  hatchFill?: string;
+  morphTransition?: Transition;
+  onClick?: (e: React.MouseEvent<SVGRectElement>) => void;
 }
 
 /**
@@ -270,20 +315,52 @@ const StaticBar = memo(function StaticBar({
   opacity,
   valueLabelColor,
   valueLabelClassName,
+  hatchFill,
+  morphTransition,
+  onClick,
 }: StaticBarProps) {
+  const box = { x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height };
   return (
     <g>
-      <rect
-        fill={fill}
-        height={geometry.height}
-        opacity={opacity}
-        rx={geometry.rx}
-        ry={geometry.rx}
-        style={STATIC_BAR_STYLE}
-        width={geometry.width}
-        x={geometry.x}
-        y={geometry.y}
-      />
+      {morphTransition ? (
+        <m.rect
+          animate={box}
+          fill={fill}
+          initial={false}
+          onClick={onClick}
+          opacity={opacity}
+          rx={geometry.rx}
+          ry={geometry.rx}
+          style={onClick ? CLICKABLE_BAR_STYLE : STATIC_BAR_STYLE}
+          transition={morphTransition}
+        />
+      ) : (
+        <rect
+          fill={fill}
+          height={geometry.height}
+          onClick={onClick}
+          opacity={opacity}
+          rx={geometry.rx}
+          ry={geometry.rx}
+          style={onClick ? CLICKABLE_BAR_STYLE : STATIC_BAR_STYLE}
+          width={geometry.width}
+          x={geometry.x}
+          y={geometry.y}
+        />
+      )}
+      {hatchFill ? (
+        <m.rect
+          animate={box}
+          fill={hatchFill}
+          initial={false}
+          opacity={opacity}
+          pointerEvents="none"
+          rx={geometry.rx}
+          ry={geometry.rx}
+          style={STATIC_BAR_STYLE}
+          transition={morphTransition ?? { duration: 0 }}
+        />
+      ) : null}
       {geometry.valueLabel ? (
         <text
           className={valueLabelClassName}
@@ -324,6 +401,10 @@ const BarInner = memo(function BarInner({
   valueLabelOrientation = "auto",
   valueLabelPosition = "center",
   valueLabelClassName,
+  onBarClick,
+  hatched,
+  hatchFill,
+  morphTransition,
   barScale,
   bandWidth,
   barXAccessor,
@@ -608,6 +689,10 @@ const BarInner = memo(function BarInner({
         const isFaded =
           (hoveredBarIndex !== null && hoveredBarIndex !== bar.index) ||
           isLegendDimmed;
+        const barHatch = hatchFill && hatched?.(bar.index) ? hatchFill : undefined;
+        const click = onBarClick
+          ? (e: React.MouseEvent<SVGRectElement>) => onBarClick(bar.index, e.currentTarget)
+          : undefined;
 
         if (animating) {
           return (
@@ -617,6 +702,8 @@ const BarInner = memo(function BarInner({
               fadedOpacity={fadedOpacity}
               fill={fill}
               growOrigin={bar.growOrigin}
+              hatchFill={barHatch}
+              onClick={click}
               height={bar.height}
               index={bar.index}
               isFaded={isFaded}
@@ -644,7 +731,10 @@ const BarInner = memo(function BarInner({
           <StaticBar
             fill={fill}
             geometry={bar}
+            hatchFill={barHatch}
             key={bar.key}
+            morphTransition={morphTransition}
+            onClick={click}
             opacity={isFaded ? fadedOpacity : 1}
             valueLabelClassName={valueLabelClassName}
             valueLabelColor={valueLabelColor}

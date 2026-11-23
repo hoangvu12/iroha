@@ -49,6 +49,10 @@ const tokens: Record<string, string> = {
   "--duration-flash": "1600ms",
   "--duration-scrollbar-in": "100ms",
   "--duration-scrollbar-out": "200ms",
+  "--duration-chart-in": "300ms",
+  "--duration-chart-morph": "250ms",
+  "--chart-faded": "0.3",
+  "--chart-refetching": "0.45",
   "--motion-scale-popup": "0.96",
   "--motion-scale-press": "0.97",
   "--motion-shift": "8px",
@@ -98,13 +102,13 @@ describe("motion tokens", () => {
 
   it("holds movement still under reduced motion and keeps fades", () => {
     const reduce = reducedMotionRoot(sheet());
-    for (const name of ["--duration-press", "--duration-release", "--duration-indicator", "--duration-collapse", "--duration-move", "--duration-sheet-in", "--duration-sheet-out"])
+    for (const name of ["--duration-press", "--duration-release", "--duration-indicator", "--duration-collapse", "--duration-move", "--duration-sheet-in", "--duration-sheet-out", "--duration-chart-morph"])
       expect(reduce.get(name), name).toBe("0ms");
     for (const name of ["--motion-shift", "--motion-shift-sm"]) expect(reduce.get(name), name).toBe("0px");
     for (const name of ["--motion-sheet-offset", "--motion-toast-offset"]) expect(reduce.get(name), name).toBe("0%");
     for (const name of ["--motion-scale-popup", "--motion-scale-press"]) expect(reduce.get(name), name).toBe("1");
     for (const name of ["--animate-pulse", "--animate-ping", "--animate-bounce"]) expect(reduce.get(name), name).toBe("none");
-    for (const name of ["--duration-hover", "--duration-tooltip", "--duration-popup-in", "--duration-dialog-in", "--duration-list-in", "--duration-toast", "--duration-fade", "--duration-flash"])
+    for (const name of ["--duration-hover", "--duration-tooltip", "--duration-popup-in", "--duration-dialog-in", "--duration-list-in", "--duration-toast", "--duration-fade", "--duration-flash", "--duration-chart-in"])
       expect(reduce.has(name), `${name} untouched`).toBe(false);
   });
 });

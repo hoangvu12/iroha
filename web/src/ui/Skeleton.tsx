@@ -15,6 +15,7 @@ export function Skeleton<T>({
   error,
   className,
   style,
+  hold,
   children,
 }: {
   data: T | null | undefined;
@@ -24,11 +25,13 @@ export function Skeleton<T>({
   error?: ReactNode;
   className?: string;
   style?: CSSProperties;
+  /** `long` keeps the skeleton unseen for its first second, for views that usually load within one. */
+  hold?: "long";
   children: (data: T) => ReactNode;
 }) {
   const loading = data == null && !error;
   return (
-    <Measured data={data} sample={sample} label={label} id={id} error={error || undefined} className={cn("skeleton-hold", className)} style={style}>
+    <Measured data={data} sample={sample} label={label} id={id} error={error || undefined} className={cn(hold === "long" ? "skeleton-hold-long" : "skeleton-hold", className)} style={style}>
       {(d: T) =>
         loading ? (
           <SampleContext.Provider value>

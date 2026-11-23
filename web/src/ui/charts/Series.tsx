@@ -6,7 +6,7 @@ import { Scatter, ScatterChart } from "./bklit/components/charts/scatter-chart";
 import { ChartTooltip } from "./bklit/components/charts/tooltip";
 import type { ChartRow, ChartSeries } from "./Bars";
 import { useChartMotion } from "./motion";
-import { AxisLabels, ValueAxis } from "./parts";
+import { AxisLabels, LoneDots, ValueAxis } from "./parts";
 import { cn } from "@/ui/cn";
 
 /** Bklit's line and scatter charts over buckets in time, in Iroha's look. `rows[i]` belongs to `dates[i]`. */
@@ -74,6 +74,7 @@ export function SeriesChart({
           {series.map((s) => (
             <Line key={s.key} dataKey={s.key} stroke={s.color} strokeWidth={2} curve={curveMonotoneX} fadeEdges={false} showHighlight={false} />
           ))}
+          <LoneDots key="lone" series={series} />
           {parts}
         </LineChart>
       ) : (

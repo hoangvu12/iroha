@@ -2,6 +2,7 @@ import { render } from "@testing-library/react";
 import { curveLinear } from "d3-shape";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { Bars } from "./Bars";
+import { SeriesChart } from "./Series";
 import { computeSeriesPathPoints, seriesPathFromPoints } from "./bklit/components/charts/series-path-utils";
 import { labelsThatFit } from "./parts";
 
@@ -9,8 +10,10 @@ const size = { clientWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototyp
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 340 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 200 });
+  Object.assign(SVGElement.prototype, { getTotalLength: () => 100, getPointAtLength: () => ({ x: 0, y: 0 }) });
 });
 afterAll(() => {
+  for (const k of ["getTotalLength", "getPointAtLength"]) delete (SVGElement.prototype as unknown as Record<string, unknown>)[k];
   for (const [k, d] of Object.entries(size)) {
     if (d) Object.defineProperty(HTMLElement.prototype, k, d);
     else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[k];
@@ -23,6 +26,16 @@ test("a line breaks where a value is missing instead of drawing it at the top", 
   const d = seriesPathFromPoints(points, curveLinear);
   expect(d.match(/M/g)).toHaveLength(2);
   expect(d).not.toMatch(/,100(?![.\d])/);
+});
+
+test("a line chart dots a value with nothing either side, which its broken line can't draw", async () => {
+  const values = [null, 0.9, null, null, 1, 0.8, null];
+  const dates = values.map((_, i) => new Date(Date.UTC(2026, 10, 23, i)));
+  const { container, findAllByText } = render(
+    <SeriesChart kind="line" rows={values.map((a) => ({ a }))} dates={dates} labels={dates.map((d) => `${d.getUTCHours()}h`)} series={[{ key: "a", label: "A", color: "red" }]} format={String} />,
+  );
+  await findAllByText("0h");
+  expect(container.querySelectorAll("circle[data-lone]")).toHaveLength(1);
 });
 
 test("a narrow chart labels only as many columns as fit", async () => {

@@ -37,6 +37,27 @@ function useColumnX(): (i: number) => number {
   };
 }
 
+/** A dot for each value with no value either side of it: a line breaks at missing values, so alone it would draw nothing there. */
+export function LoneDots({ series }: { series: { key: string; color: string }[] }) {
+  const { xScale, xAccessor, yScale, data } = useChartStable();
+  if (!yScale) return null;
+  const at = (i: number, key: string) => {
+    const v = data[i]?.[key];
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  };
+  return (
+    <g aria-hidden>
+      {series.flatMap((s) =>
+        data.map((d, i) => {
+          const v = at(i, s.key);
+          if (v === null || at(i - 1, s.key) !== null || at(i + 1, s.key) !== null) return null;
+          return <circle key={`${s.key}-${i}`} data-lone={s.key} cx={xScale(xAccessor(d))} cy={yScale(v)} r={3} fill={s.color} />;
+        }),
+      )}
+    </g>
+  );
+}
+
 /** Roughly the room one label under the plot needs, gap included, so labels never run together. */
 export const LABEL_SPACE = 56;
 

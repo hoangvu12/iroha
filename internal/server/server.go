@@ -23,6 +23,7 @@ import (
 	"github.com/hoangvu12/iroha/internal/gateway"
 	"github.com/hoangvu12/iroha/internal/jobs"
 	"github.com/hoangvu12/iroha/internal/logs"
+	"github.com/hoangvu12/iroha/internal/modelmeta"
 	"github.com/hoangvu12/iroha/internal/modelrefresh"
 	"github.com/hoangvu12/iroha/internal/models"
 	"github.com/hoangvu12/iroha/internal/requests"
@@ -61,6 +62,7 @@ type Server struct {
 	recorder *requests.Recorder
 
 	modelStore *models.Store
+	modelsDev  *modelmeta.Source
 	refresh    *modelrefresh.Scheduler
 
 	migrations store.MigrationResult

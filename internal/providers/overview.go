@@ -182,3 +182,44 @@ func overview(ctx context.Context, db *store.DB, since, now time.Time) (Overview
 	}
 	return out, prows.Err()
 }
+
+// KeyState is one Upstream Key with its Key State at a time.
+type KeyState struct {
+	Provider string
+	KeyID    string
+	Key      string
+	State    string
+}
+
+// KeyStates lists every Upstream Key of every Provider, by Provider handle
+// and then in key order, with its Key State at now.
+func KeyStates(ctx context.Context, db *store.DB, now time.Time) ([]KeyState, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id FROM providers ORDER BY handle`)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := []KeyState{}
+	for _, id := range ids {
+		keys, err := listKeys(ctx, db, id, now)
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range keys {
+			out = append(out, KeyState{Provider: k.Provider, KeyID: k.ID, Key: k.Name, State: k.State.State})
+		}
+	}
+	return out, nil
+}

@@ -2,7 +2,7 @@ import { PopoverTitle } from "@ui-sdk/react/popover";
 import { InfoCard } from "@/ui/InfoCard";
 import { cn } from "@/ui/cn";
 import type { ModelUsage, PriceUse } from "./api";
-import { compact, shortModel, usd } from "./format";
+import { compact, shortModel, unitPrice, usd } from "./format";
 
 function Lines({ p }: { p: PriceUse }) {
   const uncached = Math.max(0, p.tokens.input - p.tokens.cache_read - p.tokens.cache_write);
@@ -18,7 +18,7 @@ function Lines({ p }: { p: PriceUse }) {
         <div key={l.label} className="contents">
           <dt className="text-fg-muted">{l.label}</dt>
           <dd className="tabular text-right text-fg-muted">
-            {compact(l.tokens, 2)} × {usd(l.price)}
+            {compact(l.tokens, 2)} × {unitPrice(l.price)}
           </dd>
           <dd className="tabular text-right">{usd(l.cost)}</dd>
         </div>
@@ -75,8 +75,9 @@ function UnpricedCard({ m }: { m: ModelUsage }) {
   );
 }
 
-/** The cost of a model at list price, opening the prices and token counts it came from. */
-export function CostCell({ m, label }: { m: ModelUsage; label: string }) {
+/** The cost of a model at list price, opening the prices and token counts it came from. Without a loaded catalog nothing is priced, so it shows "–" rather than calling every model unpriced. */
+export function CostCell({ m, label, pricesLoaded = true }: { m: ModelUsage; label: string; pricesLoaded?: boolean }) {
+  if (!pricesLoaded) return <span className="tabular text-fg-muted" aria-label={`${label}: prices not loaded`}>–</span>;
   if (m.cost === null) {
     return (
       <InfoCard label={`${label}: unpriced`} card={<UnpricedCard m={m} />} className="text-warning decoration-warning">

@@ -28,7 +28,7 @@ import {
   pct,
   pctAxis,
   pointsText,
-  shortModel,
+  modelNames,
   unfinished,
   usd,
   usdAxis,
@@ -85,6 +85,7 @@ function OverviewBody({ o, url, range, phone, refetching, retry, retrying }: { o
   const metric = pickMetric(url.params.get("metric"), fallback);
   const chart = useMemo(() => overviewChart(o, metric), [o, metric]);
   const colors = useMemo(() => modelColors(o), [o]);
+  const name = useMemo(() => modelNames(o.models), [o.models]);
   const labels = useMemo(() => bucketLabels(o.range.buckets, o.range.bucket, o.range.to, phone), [o.range, phone]);
   const last = o.range.buckets.length - 1;
   const hatched = (i: number) => i === last && unfinished(o.range.buckets[i], o.range.bucket, o.range.to);
@@ -107,9 +108,8 @@ function OverviewBody({ o, url, range, phone, refetching, retry, retrying }: { o
     const win = bucketWindow(bucket, o.range.bucket, o.range);
     const base = { caller: single("caller"), provider: single("provider"), ...win };
     if (t.series && t.series !== OTHER && t.series !== "rate") {
-      const m = o.models.find((x) => x.model === t.series);
       return {
-        title: shortModel(t.series, m?.provider),
+        title: name(t.series),
         color: colors.get(t.series),
         when,
         facts: factsOf(pointsOf(t.index, [t.series])),
@@ -189,9 +189,9 @@ function OverviewBody({ o, url, range, phone, refetching, retry, retrying }: { o
 }
 
 const moverCol = columnsFor<Mover>();
-const moverColumns = moverCol.columns([
+const moverColumns = (name: (model: string) => string) => moverCol.columns([
   moverCol.display({ id: "caller", header: "Caller", cell: ({ row }) => <span className="font-medium">{row.original.caller.name}</span>, meta: { width: "w-[16%]" } }),
-  moverCol.display({ id: "model", header: "Model", cell: ({ row }) => <span title={row.original.model}>{shortModel(row.original.model, row.original.model.split("/")[0])}</span> }),
+  moverCol.display({ id: "model", header: "Model", cell: ({ row }) => <span title={row.original.model}>{name(row.original.model)}</span> }),
   moverCol.display({ id: "metric", header: "Metric", cell: ({ row }) => (row.original.metric === "cost" ? "Cost" : "Requests"), meta: { width: "w-[14%]" } }),
   moverCol.display({ id: "previous", header: "Previous", cell: ({ row }) => moverValue(row.original, row.original.previous), meta: { align: "right", className: "text-fg-muted" } }),
   moverCol.display({ id: "now", header: "Now", cell: ({ row }) => moverValue(row.original, row.original.now), meta: { align: "right" } }),
@@ -219,7 +219,7 @@ function Movers({ o }: { o: Overview }) {
         <DataTable
           id="usage-movers"
           label="Rising and falling"
-          columns={moverColumns}
+          columns={moverColumns(modelNames([...o.models, ...o.movers.filter((m) => !o.models.some((x) => x.model === m.model)).map((m) => ({ model: m.model }))]))}
           data={o.movers}
           sample={SAMPLE_OVERVIEW.movers}
           getRowId={(m) => `${m.caller.name}|${m.model}|${m.metric}`}
@@ -248,6 +248,7 @@ function modelsCsv(o: Overview): string {
 }
 
 function Models({ o, colors, range, refetching }: { o: Overview; colors: Map<string, string>; range: RangeOption; refetching: boolean }) {
+  const name = modelNames(o.models);
   const col = columnsFor<ModelUsage>();
   const win = { from: o.range.from, to: o.range.to };
   const columns = col.columns([
@@ -257,7 +258,7 @@ function Models({ o, colors, range, refetching }: { o: Overview; colors: Map<str
       cell: ({ row }) => (
         <span className="flex items-center gap-3" title={row.original.model}>
           <Swatch color={colors.get(row.original.model) ?? "var(--chart-5)"} />
-          <span className="font-medium">{shortModel(row.original.model, row.original.provider)}</span>
+          <span className="font-medium">{name(row.original.model)}</span>
         </span>
       ),
     }),
@@ -273,7 +274,7 @@ function Models({ o, colors, range, refetching }: { o: Overview; colors: Map<str
       header: "Cost at list price",
       cell: ({ row }) => (
         <span data-unpriced={row.original.cost === null ? "" : undefined}>
-          <CostCell m={row.original} label={`Cost of ${shortModel(row.original.model, row.original.provider)}`} />
+          <CostCell m={row.original} pricesLoaded={o.prices.loaded} label={`Cost of ${name(row.original.model)}`} />
         </span>
       ),
       meta: { align: "right" },
@@ -307,8 +308,8 @@ function Models({ o, colors, range, refetching }: { o: Overview; colors: Map<str
         phoneRow={(m) => (
           <div className="flex min-w-0 flex-1 items-center gap-3 px-1 text-[16px]">
             <Swatch color={colors.get(m.model) ?? "var(--chart-5)"} />
-            <span className="min-w-0 flex-1 truncate">{shortModel(m.model, m.provider)}</span>
-            <CostCell m={m} label={`Cost of ${shortModel(m.model, m.provider)}`} />
+            <span className="min-w-0 flex-1 truncate">{name(m.model)}</span>
+            <CostCell m={m} pricesLoaded={o.prices.loaded} label={`Cost of ${name(m.model)}`} />
           </div>
         )}
       />

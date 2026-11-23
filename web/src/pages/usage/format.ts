@@ -12,6 +12,12 @@ export function usd(n: number): string {
   return usdFmt.format(n);
 }
 
+/** A price per million tokens as the catalog gives it: cents always, up to four decimals when the price has them ($0.125, $0.0375), never rounded to cents. */
+export function unitPrice(n: number): string {
+  const digits = Math.min(4, Math.max(2, (String(n).split(".")[1] ?? "").length));
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(n);
+}
+
 export const usdAxis = (n: number) => usdAxisFmt.format(n);
 
 export function compact(n: number, digits: 1 | 2 = 1): string {
@@ -53,7 +59,9 @@ export function seconds(ms: number | null | undefined): string {
 }
 
 export function secondsAxis(ms: number): string {
-  return `${Math.round(ms / 1000)} s`;
+  if (ms === 0) return "0 s";
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${Number((ms / 1000).toFixed(1))} s`;
 }
 
 export const REASON_LABEL: Record<FailureReason, string> = {
@@ -78,6 +86,17 @@ export function shortModel(model: string, provider?: string): string {
   return model;
 }
 
+/** Each model's name on the page: without its Provider prefix, unless another model would then read the same, in which case it keeps the full name. */
+export function modelNames(models: { model: string; provider?: string }[]): (model: string) => string {
+  const short = new Map(models.map((m) => [m.model, shortModel(m.model, m.provider)]));
+  const seen = new Map<string, number>();
+  for (const s of short.values()) seen.set(s, (seen.get(s) ?? 0) + 1);
+  return (model) => {
+    const s = short.get(model) ?? model;
+    return (seen.get(s) ?? 0) > 1 ? model : s;
+  };
+}
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -85,12 +104,11 @@ export function bucketMs(kind: string): number {
   return kind === "hour" ? HOUR : kind === "week" ? 7 * DAY : DAY;
 }
 
-/** The part of a bucket inside the range, as RFC 3339. */
-export function bucketWindow(bucket: string, kind: string, range: Pick<UsageRange, "from" | "to">): { from: string; to: string } {
+/** A bucket as RFC 3339, from where the range starts in it to the bucket's end, so the current bucket keeps listing Requests that arrive after the page loaded. */
+export function bucketWindow(bucket: string, kind: string, range: Pick<UsageRange, "from">): { from: string; to: string } {
   const start = Date.parse(bucket);
   const from = Math.max(start, Date.parse(range.from));
-  const to = Math.min(start + bucketMs(kind), Date.parse(range.to));
-  return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+  return { from: new Date(from).toISOString(), to: new Date(start + bucketMs(kind)).toISOString() };
 }
 
 export function unfinished(bucket: string, kind: string, to: string): boolean {

@@ -1,6 +1,6 @@
 import { OTHER_COLOR, SERIES_COLORS, type ChartRow, type ChartSeries } from "@/ui/charts/Bars";
 import type { Explore, Health, Metric, Overview } from "./api";
-import { additive, bucketMs, reasonLabel, shortModel } from "./format";
+import { additive, bucketMs, modelNames, reasonLabel } from "./format";
 
 export type OverviewMetric = "cost" | "requests" | "tokens" | "cache_hit_rate";
 export const OVERVIEW_METRICS: OverviewMetric[] = ["cost", "requests", "tokens", "cache_hit_rate"];
@@ -33,7 +33,8 @@ export function overviewChart(o: Overview, metric: OverviewMetric): ChartModel {
   }
   const top = o.models.slice(0, 3).map((m) => m.model);
   const rest = o.models.slice(3).map((m) => m.model);
-  const series: ChartSeries[] = top.map((m, i) => ({ key: m, label: shortModel(m, o.models[i].provider), color: SERIES_COLORS[i] }));
+  const name = modelNames(o.models);
+  const series: ChartSeries[] = top.map((m, i) => ({ key: m, label: name(m), color: SERIES_COLORS[i] }));
   if (rest.length > 0) series.push({ key: OTHER, label: `Other, ${rest.length} ${rest.length === 1 ? "model" : "models"}`, color: OTHER_COLOR });
   const value = (p: Overview["series"][number]) => (metric === "cost" ? (p.cost ?? 0) : metric === "requests" ? p.requests : p.tokens);
   const rows = o.range.buckets.map((b) => {
@@ -84,10 +85,10 @@ export function failuresChart(h: Health): ChartModel {
 
 export type ExploreModel = ChartModel & { colorOf: (group: string) => string | undefined; buckets: string[] };
 
-/** Explore's chart and its legend-table colours: the first four groups get their own colour, a fifth is drawn in Other's colour; past that, adding metrics sum the rest into Other and the others leave them to the table. */
+/** Explore's chart and its legend-table colours over every bucket of the range: the first four groups get their own colour, a fifth is drawn in Other's colour; past that, adding metrics sum the rest into Other and the others leave them to the table. A bucket without a value is 0 for adding metrics and blank for rates and percentiles. */
 export function exploreChart(e: Explore, metric: Metric): ExploreModel {
   const groups = e.rows.map((r) => r.group);
-  const buckets = e.rollup === "none" ? [] : [...new Set(e.series.map((s) => s.bucket))].sort();
+  const buckets = e.rollup === "none" ? [] : e.range.buckets;
   const sums = additive(metric);
   const named = groups.filter((g) => g !== "other");
   const own = named.slice(0, groups.length > 5 ? 4 : 5);
@@ -100,15 +101,16 @@ export function exploreChart(e: Explore, metric: Metric): ExploreModel {
   if (e.rollup === "none") {
     rows = [Object.fromEntries(series.map((s) => [s.key, s.key === OTHER ? sumOf(e.rows.filter((r) => tail.includes(r.group)).map((r) => r.value)) : (e.rows.find((r) => r.group === s.key)?.value ?? null)]))];
   } else {
-    rows = buckets.map((b) => {
-      const row: ChartRow = Object.fromEntries(series.map((s) => [s.key, null]));
-      for (const p of e.series) {
-        if (p.bucket !== b) continue;
-        if (own.includes(p.group)) row[p.group] = p.value;
-        else if (sums && tail.includes(p.group) && p.value != null) row[OTHER] = (row[OTHER] ?? 0) + p.value;
-      }
-      return row;
-    });
+    const at = new Map(buckets.map((b, i) => [Date.parse(b), i]));
+    const active = new Set(e.series.filter((p) => p.value != null).map((p) => p.group));
+    rows = buckets.map(() => Object.fromEntries(series.map((s) => [s.key, sums && (s.key === OTHER ? tail.some((g) => active.has(g)) : active.has(s.key)) ? 0 : null])));
+    for (const p of e.series) {
+      const i = at.get(Date.parse(p.bucket));
+      if (i === undefined) continue;
+      const row = rows[i];
+      if (own.includes(p.group)) row[p.group] = p.value;
+      else if (sums && tail.includes(p.group) && p.value != null) row[OTHER] = (row[OTHER] ?? 0) + p.value;
+    }
   }
   return {
     series,

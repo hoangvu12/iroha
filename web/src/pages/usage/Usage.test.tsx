@@ -96,8 +96,10 @@ test("tabs live in the URL: Health asks for health with the same range and filte
   expect(where()).toBe("/usage?range=24h&caller=Vu");
 });
 
-test("a cost opens the price behind it on keyboard focus", async () => {
-  iroha();
+test("a cost opens the price behind it on keyboard focus, unit prices unrounded", async () => {
+  const o = structuredClone(SAMPLE_OVERVIEW);
+  o.models[0].prices[0].cache_read = 0.125;
+  iroha(() => o);
   const user = userEvent.setup();
   renderUsage();
   await screen.findByRole("button", { name: /^Cost of gpt-6.1-sol/ });
@@ -106,9 +108,21 @@ test("a cost opens the price behind it on keyboard focus", async () => {
   expect(within(card).getByText("openai/gpt-6.1-sol")).toBeTruthy();
   expect(within(card).getByText("Cost at list price")).toBeTruthy();
   expect(within(card).getByText("17.6M × $2.00")).toBeTruthy();
+  expect(within(card).getByText("11M × $0.125")).toBeTruthy();
 
   await user.tab();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("models that would share a short name show their full names in the table and in Rising and falling", async () => {
+  const o = structuredClone(SAMPLE_OVERVIEW);
+  o.models.push({ ...structuredClone(o.models[1]), model: "zai/glm-5.3", provider: "zai" });
+  iroha(() => o);
+  renderUsage();
+  expect(await screen.findByRole("button", { name: /^Cost of deepai\/glm-5.3:/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Cost of zai\/glm-5.3:/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Cost of glm-5.3:/ })).toBeNull();
+  expect(screen.getAllByTitle("deepai/glm-5.3").some((el) => el.textContent === "deepai/glm-5.3")).toBe(true);
 });
 
 test("an unpriced model says why it has no cost", async () => {
@@ -177,6 +191,8 @@ test("prices that didn't load say why, chart Requests instead, and Try again ask
   expect(await screen.findByText("Couldn't load prices from models.dev")).toBeTruthy();
   expect(screen.getByText("models.dev answered 503")).toBeTruthy();
   expect(screen.getByRole("tab", { name: /^Requests/ }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByText("Unpriced")).toBeNull();
+  expect(screen.getByLabelText("Cost of gpt-6.1-sol: prices not loaded").textContent).toBe("–");
   const before = calls(fetch, "/api/usage/overview").length;
   await user.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(calls(fetch, "/api/usage/overview").length).toBe(before + 1));

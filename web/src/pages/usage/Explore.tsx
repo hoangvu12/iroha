@@ -23,6 +23,7 @@ import { CHART_KINDS, GROUPS, hasPercentile, METRICS, PERCENTILES, type RangeOpt
 type Props = { url: UsageUrl; range: RangeOption; options?: FilterOptions; onHistory: (days: number) => void };
 
 const ALL = "all";
+const sameTime = (a: string, b: string) => Date.parse(a) === Date.parse(b);
 const metricLabel = (m: Metric) => METRICS.find((x) => x.id === m)!.label;
 const groupName = (g?: Group | "") => GROUPS.find((x) => x.id === (g ?? ""))?.label ?? "";
 const UNIT: Record<Metric, string> = { cost: " (USD)", requests: "", tokens: "", failed: "", success_rate: " (fraction)", cache_hit_rate: " (fraction)", duration: " (ms)", first_byte: " (ms)" };
@@ -42,7 +43,7 @@ export type ExploreTable = { header: string[]; rows: (string | number | null)[][
 export function exploreTable(e: Explore, model: ExploreModel, range: RangeOption): ExploreTable {
   const what = `${metricLabel(e.metric)}${hasPercentile(e.metric) ? ` P${e.percentile ?? 50}` : ""}${UNIT[e.metric]}`;
   const header = [groupName(e.group) || "Requests", `${what}, ${range.short}`, "Requests", ...model.buckets];
-  const rows = e.rows.map((r) => [groupLabel(r.group, e.group), r.value, r.requests, ...model.buckets.map((b) => e.series.find((p) => p.group === r.group && p.bucket === b)?.value ?? null)]);
+  const rows = e.rows.map((r) => [groupLabel(r.group, e.group), r.value, r.requests, ...model.buckets.map((b) => e.series.find((p) => p.group === r.group && sameTime(p.bucket, b))?.value ?? null)]);
   return { header, rows };
 }
 
@@ -239,7 +240,7 @@ function LegendTable({ e, model, range, labels, refetching, phone }: { e: Explor
             col.display({
               id: `b${i}`,
               header: labels[i],
-              cell: ({ row }) => <span className="tabular text-fg-muted">{metricValue(e.metric, e.series.find((p) => p.group === row.original.group && p.bucket === b)?.value)}</span>,
+              cell: ({ row }) => <span className="tabular text-fg-muted">{metricValue(e.metric, e.series.find((p) => p.group === row.original.group && sameTime(p.bucket, b))?.value)}</span>,
               meta: { align: "right" },
             }),
         )

@@ -270,3 +270,61 @@ index 0377478..81c3f2c 100644
              opacity={isFaded ? fadedOpacity : 1}
              valueLabelClassName={valueLabelClassName}
              valueLabelColor={valueLabelColor}
+diff --git a/web/src/ui/charts/bklit/components/charts/series-path-utils.ts b/web/src/ui/charts/bklit/components/charts/series-path-utils.ts
+index 6c93d70..69d2413 100644
+--- a/web/src/ui/charts/bklit/components/charts/series-path-utils.ts
++++ b/web/src/ui/charts/bklit/components/charts/series-path-utils.ts
+@@ -6,6 +6,8 @@ export interface SeriesPathPoint {
+   x: number;
+   y: number;
+   key: string;
++  /** True when the datum has no number for the series: the line breaks there instead of drawing it at the top. */
++  gap?: boolean;
+ }
+ 
+ export function computeSeriesPathPoints(
+@@ -18,10 +20,12 @@ export function computeSeriesPathPoints(
+   return data.map((datum, index) => {
+     const xValue = xAccessor(datum);
+     const yValue = datum[dataKey];
++    const gap = typeof yValue !== "number" || !Number.isFinite(yValue);
+     return {
+       x: xScale(xValue) ?? 0,
+-      y: typeof yValue === "number" ? (yScale(yValue) ?? 0) : 0,
++      y: gap ? 0 : (yScale(yValue as number) ?? 0),
+       key: String(xValue.getTime?.() ?? index),
++      ...(gap ? { gap } : {}),
+     };
+   });
+ }
+@@ -75,6 +79,7 @@ export function seriesPathFromPoints(
+   }
+ 
+   const generator = d3Line<SeriesPathPoint>()
++    .defined((point) => !point.gap)
+     .x((point) => point.x)
+     .y((point) => point.y)
+     .curve(curve);
+diff --git a/web/src/ui/charts/bklit/components/charts/use-animated-series-path.ts b/web/src/ui/charts/bklit/components/charts/use-animated-series-path.ts
+index 27c1d7e..7c2a218 100644
+--- a/web/src/ui/charts/bklit/components/charts/use-animated-series-path.ts
++++ b/web/src/ui/charts/bklit/components/charts/use-animated-series-path.ts
+@@ -136,7 +136,9 @@ export function useAnimatedSeriesPath({
+     );
+   };
+ 
++  const hasGaps = targetPoints.some((point) => point.gap);
+   const shouldAnimate =
++    !hasGaps &&
+     enabled &&
+     !reducedMotion &&
+     chartPhase === "ready" &&
+@@ -175,7 +177,7 @@ export function useAnimatedSeriesPath({
+       points: targetPoints,
+       polyline: false,
+     };
+-    if (from.points.length === 0) {
++    if (from.points.length === 0 || from.points.some((point) => point.gap)) {
+       displayedRef.current = { points: targetPoints, polyline: false };
+       return;
+     }

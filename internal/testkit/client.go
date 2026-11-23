@@ -74,6 +74,8 @@ func (c *Client) Open(method, path string, body any) *http.Response {
 		r = strings.NewReader(b)
 	case []byte:
 		r = bytes.NewReader(b)
+	case io.Reader:
+		r = b
 	default:
 		j, err := json.Marshal(b)
 		if err != nil {

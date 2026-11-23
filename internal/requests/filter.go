@@ -137,8 +137,7 @@ func parseFilter(q url.Values, c clock.Clock, timeOnly bool) (filter, error) {
 			for _, s := range v {
 				switch {
 				case s == "failed":
-					or = append(or, "(state != ? AND (status >= 400 OR status < 100))")
-					args = append(args, StateInProgress)
+					or = append(or, "("+FailedCond+")")
 				case len(s) == 3 && strings.HasSuffix(s, "xx") && s[0] >= '1' && s[0] <= '5':
 					lo := int(s[0]-'0') * 100
 					or = append(or, "(status >= ? AND status < ?)")

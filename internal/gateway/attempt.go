@@ -216,7 +216,7 @@ func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.At
 			x.stopped()
 			return a, nil, call.added
 		case context.Cause(ctx) == errFirstByte:
-			a.Error = fmt.Sprintf("no response within the time budget (%s)", deadline.Sub(x.start).Round(time.Second))
+			a.Error = fmt.Sprintf("no response within the time budget (%s)", deadline.Sub(x.bodyRead).Round(time.Second))
 			f.Timeout = true
 		}
 		f.Err = a.Error

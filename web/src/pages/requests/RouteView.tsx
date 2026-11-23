@@ -22,7 +22,24 @@ import { useRequest } from "./api";
 import { attemptFailed, explain, jumpLabel, servedModel, thenText } from "./attempt-info";
 import { rec, RecordLink } from "@/sheets/RecordLink";
 import { AttemptTarget, Headers, keyStateClass } from "./Attempts";
-import { Badge, clockMs, CodeBlock, longShape, pretty, ProviderLogo, Row, secs, statusBadgeTone, StatusPill, statusText, statusTone, Summary } from "./bits";
+import {
+  Badge,
+  clockMs,
+  CodeBlock,
+  failed,
+  longShape,
+  pretty,
+  ProviderLogo,
+  requestHint,
+  requestLabel,
+  requestTone,
+  Row,
+  secs,
+  statusBadgeTone,
+  StatusPill,
+  statusText,
+  Summary,
+} from "./bits";
 import { CapturedView } from "./Captured";
 import { RequestDetails } from "./Details";
 import { SAMPLE_REQUEST } from "./samples";
@@ -90,7 +107,7 @@ function TopBar({ id, r, phone, onReplay }: { id: string; r?: RequestRecord; pho
         </>
       )}
       <span className="min-w-0 truncate font-mono text-[14.5px]">{id}</span>
-      {r && <Badge tone={statusTone(r.status, r.state)}>{r.state === "in_progress" ? "In progress" : r.state === "interrupted" ? "Interrupted" : `${r.status} ${statusText(r.status)}`.trim()}</Badge>}
+      {r && <Badge tone={requestTone(r)}>{requestLabel(r)}</Badge>}
       <div className="hidden flex-1 md:block" />
       <TabList label="Request views" variant="segmented" className={phone ? "order-last w-full" : undefined}>
         {(
@@ -145,7 +162,7 @@ function RouteCanvas({ r, phone }: { r: RequestRecord; phone: boolean }) {
   const select = (n: Node) => setSelected(n);
   chain.push(<StartCard key="start" r={r} selected={same(selected, { kind: "start" })} onSelect={() => select({ kind: "start" })} />);
   if (attempts.length === 0) {
-    chain.push(<Connector key="c0" label={r.error ? { text: r.error.message, tone: statusTone(r.status) } : undefined} />);
+    chain.push(<Connector key="c0" label={r.error ? { text: r.error.message, tone: requestTone(r) } : undefined} />);
   } else {
     chain.push(<Connector key="c0" />);
     attempts.forEach((a, i) => {
@@ -277,8 +294,7 @@ function AttemptCard({ a, selected, onSelect }: { a: Attempt; selected: boolean;
 }
 
 function EndCard({ r, selected, onSelect }: { r: RequestRecord; selected: boolean; onSelect: () => void }) {
-  const title =
-    r.state === "in_progress" ? "In progress" : r.state === "interrupted" ? "Interrupted" : `${r.status} ${statusText(r.status)}`.trim();
+  const title = requestLabel(r);
   return (
     <Card selected={selected} onSelect={onSelect} label="End">
       <IconTile>
@@ -395,6 +411,7 @@ function SidePanel({ r, node, attempts, onClose }: { r: RequestRecord; node: Nod
             </Row>
           )}
           {r.error && <Row label="Message">{r.error.message}</Row>}
+          {requestHint(r) && <Row label="Status">{requestHint(r)}</Row>}
           {r.summary && (
             <Row label="Summary">
               <Summary text={r.summary} />
@@ -404,7 +421,7 @@ function SidePanel({ r, node, attempts, onClose }: { r: RequestRecord; node: Nod
       )}
       <PanelSection title="Answer">
         <Row label="Duration">{secs(r.duration_ms)}</Row>
-        <Row label="First token">{r.first_byte_ms !== undefined && r.status < 400 ? secs(r.first_byte_ms) : none}</Row>
+        <Row label="First token">{r.first_byte_ms !== undefined && !failed(r) ? secs(r.first_byte_ms) : none}</Row>
         <Row label="Attempts">{r.attempt_count}</Row>
         <Row label="Input tokens">{r.usage ? formatNumber(r.usage.input) : none}</Row>
         <Row label="Output tokens">{r.usage ? formatNumber(r.usage.output) : none}</Row>

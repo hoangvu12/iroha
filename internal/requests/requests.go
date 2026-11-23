@@ -198,7 +198,7 @@ func (rc *Recorder) NoteProvider(ctx context.Context, id, providerID, handle, po
 
 func (rc *Recorder) LastServedModel(ctx context.Context, providerID string) (string, error) {
 	var m string
-	err := rc.db.QueryRowContext(ctx, `SELECT model FROM requests WHERE provider_id = ? AND status >= 200 AND status < 300 AND model != ''
+	err := rc.db.QueryRowContext(ctx, `SELECT model FROM requests WHERE provider_id = ? AND status >= 200 AND status < 300 AND error_code = '' AND model != ''
 		ORDER BY started_at DESC, rowid DESC LIMIT 1`, providerID).Scan(&m)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil

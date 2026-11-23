@@ -46,6 +46,7 @@ type RuleFields struct {
 	Outcome        *rules.Outcome     `json:"outcome,omitempty" enum:"invalid,cooling_key,cooling_key_model,model_gap,retry_elsewhere,fail_request" doc:"What a match means; required for a new rule. Changing it to a non-cooling outcome clears cooling_seconds and reset unless you send them."`
 	CoolingSeconds *int               `json:"cooling_seconds,omitempty" doc:"For cooling outcomes: how long to cool when the response names no reset time; 0 for the default (60 s, doubling on repeats up to 1 h)."`
 	Reset          *[]string          `json:"reset,omitempty" doc:"For cooling outcomes: where the response names its reset time, tried in order before Retry-After: header:<name>, json:<dotted.path>, or body:<regexp> whose first group captures it from the body text."`
+	Free           *bool              `json:"free,omitempty" doc:"true: the refusal is instant and says nothing against the key (a balance too small for this one request), so its Attempt uses none of the Request's max_attempts (at most 20 free per Request; the time budget still applies). Not for fail_request; changing the outcome to fail_request clears it unless you send it."`
 	Enabled        *bool              `json:"enabled,omitempty" doc:"false switches the rule off. Default true for a new rule."`
 }
 
@@ -526,6 +527,12 @@ func (f RuleFields) applyTo(m *audit.Mutation, s *snapshot) error {
 				r.Reset = nil
 			}
 		}
+		if !r.Outcome.Retries() && f.Free == nil {
+			r.Free = false
+		}
+	}
+	if f.Free != nil {
+		r.Free = *f.Free
 	}
 	if f.CoolingSeconds != nil {
 		r.CoolingSeconds = *f.CoolingSeconds

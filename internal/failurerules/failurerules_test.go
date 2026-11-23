@@ -324,3 +324,20 @@ func TestDryRunReplaysRecentFailedAttemptsAndHitsAreCounted(t *testing.T) {
 	}
 	srv.Admin.Get("/api/rules?since=yesterday").Expect(400)
 }
+
+func TestFreeIsShownOverriddenAndRefusedWhereNoKeyIsTriedNext(t *testing.T) {
+	srv := testkit.Start(t)
+	if r, ok := find(list(t, srv, ""), "deepai-request-too-large"); !ok || !r.Free || r.Source != "builtin" {
+		t.Fatalf("built-in = %+v", r)
+	}
+	srv.Admin.Put("/api/rules/deepai-request-too-large", map[string]any{"free": false}).Expect(200)
+	if r, _ := find(list(t, srv, ""), "deepai-request-too-large"); r.Free || r.Source != "owner" || r.Overrides == nil || !r.Overrides.Free {
+		t.Fatalf("override = %+v", r)
+	}
+	srv.Admin.Post("/api/rules", map[string]any{"name": "spent", "code": []string{"spent"}, "outcome": "fail_request", "free": true}).Expect(400)
+	srv.Admin.Post("/api/rules", map[string]any{"name": "spent", "code": []string{"spent"}, "outcome": "retry_elsewhere", "free": true}).Expect(201)
+	srv.Admin.Patch("/api/rules/spent", map[string]any{"outcome": "fail_request"}).Expect(200)
+	if r, _ := find(list(t, srv, ""), "spent"); r.Free || r.Outcome != rules.FailRequest {
+		t.Fatalf("after fail_request = %+v", r)
+	}
+}

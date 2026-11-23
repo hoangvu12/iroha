@@ -10,7 +10,7 @@ import (
 
 func ServedModels(ctx context.Context, db *store.DB, handle string, since time.Time) (map[string]int, error) {
 	rows, err := db.QueryContext(ctx, `SELECT model, wire_model, pool, count(*) FROM requests
-		WHERE provider_handle = ? AND started_at >= ? AND status >= 200 AND status < 300
+		WHERE provider_handle = ? AND started_at >= ? AND status >= 200 AND status < 300 AND error_code = ''
 		GROUP BY model, wire_model, pool`, handle, store.Millis(since))
 	if err != nil {
 		return nil, err

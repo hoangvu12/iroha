@@ -110,7 +110,7 @@ func (x *exchange) budget(p *planner.Provider) (int, time.Duration) {
 
 func (x *exchange) firstByteDeadline(c planner.Candidate) time.Time {
 	_, fb := x.budget(c.Provider)
-	deadline, ceiling := x.start.Add(fb), x.start.Add(providers.FirstByteCeiling)
+	deadline, ceiling := x.bodyRead.Add(fb), x.bodyRead.Add(providers.FirstByteCeiling)
 	if deadline.After(ceiling) {
 		return ceiling
 	}
@@ -239,6 +239,10 @@ func (x *exchange) failAll(failed []tried, stop stopReason, maxAttempts int) {
 	case stopCandidates:
 		stopText = "stopped: no Upstream Key left to try"
 	}
+	if len(failed) == 0 {
+		x.failBeforeAnyAttempt(subject, stop, stopText)
+		return
+	}
 	x.summarize(failed, nil, stopText)
 	last := failed[len(failed)-1]
 	views := make([]attemptView, 0, len(failed))
@@ -280,6 +284,23 @@ func (x *exchange) failAll(failed []tried, stop stopReason, maxAttempts int) {
 			e = api.Errorf(http.StatusBadGateway, "upstream_failed", "Retry in a moment; if it keeps failing, read the Attempts. "+reqHint,
 				"Every Attempt on %s failed (%d %s): %s", on, n, plural, x.rec.Summary)
 		}
+	}
+	x.fail(e.WithDetails(details))
+}
+
+func (x *exchange) failBeforeAnyAttempt(subject string, stop stopReason, stopText string) {
+	waited := x.g.clock.Now().Sub(x.bodyRead).Round(time.Second)
+	x.rec.Summary = fmt.Sprintf("no Attempt made, %s after the body arrived; %s", waited, stopText)
+	details := map[string]any{"attempts": []attemptView{}, "summary": x.rec.Summary}
+	reqHint := "GET /api/requests/" + x.rec.ID + " (Admin Token) shows the Request."
+	var e *api.Error
+	if stop == stopTime {
+		e = api.Errorf(http.StatusGatewayTimeout, "upstream_timeout",
+			"Retry; if it happens again, read GET /api/logs?level=error&since=5m (Admin Token). "+reqHint,
+			"%s was never asked: the time budget for the first byte ran out %s after the Request's body arrived, before the first Attempt.", subject, waited)
+	} else {
+		e = api.Errorf(http.StatusBadGateway, "upstream_failed", "Retry in a moment. "+reqHint,
+			"%s was never asked: %s.", subject, stopText)
 	}
 	x.fail(e.WithDetails(details))
 }

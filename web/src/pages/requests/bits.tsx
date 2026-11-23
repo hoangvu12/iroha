@@ -51,9 +51,29 @@ const reasons: Record<number, string> = {
 
 export const statusText = (status: number) => reasons[status] ?? "";
 
-export function failed(r: Pick<RequestRecord, "state" | "status">): boolean {
-  return r.state === "interrupted" || (r.state !== "in_progress" && (r.status >= 400 || r.status < 100));
+type StatusOf = Pick<RequestRecord, "state" | "status" | "error">;
+
+export function failed(r: StatusOf): boolean {
+  return r.state === "interrupted" || (r.state !== "in_progress" && (r.status >= 400 || r.status < 100 || !!r.error));
 }
+
+const failedAfterHead = (r: StatusOf) => r.state === "completed" && !!r.error && r.status >= 100 && r.status < 400;
+
+const FAILED_AFTER_HEAD_HINT = "Iroha had already sent the status and stream headers, so the Caller got this error as a stream event.";
+
+export function requestTone(r: StatusOf): Tone {
+  if (failedAfterHead(r)) return "red";
+  return statusTone(r.status, r.state);
+}
+
+export function requestLabel(r: StatusOf): string {
+  if (r.state === "in_progress") return "In progress";
+  if (r.state === "interrupted") return "Interrupted";
+  if (failedAfterHead(r)) return `Failed after ${r.status}`;
+  return `${r.status} ${statusText(r.status)}`.trim();
+}
+
+export const requestHint = (r: StatusOf) => (failedAfterHead(r) ? FAILED_AFTER_HEAD_HINT : undefined);
 
 export function statusTone(status: number, state: RequestRecord["state"] = "completed"): Tone {
   if (state === "in_progress") return "gray";
@@ -63,7 +83,7 @@ export function statusTone(status: number, state: RequestRecord["state"] = "comp
   return "red";
 }
 
-export function StatusCell({ r }: { r: Pick<RequestRecord, "state" | "status"> }) {
+export function StatusCell({ r }: { r: StatusOf }) {
   if (r.state === "in_progress")
     return (
       <span className="inline-flex items-center gap-2 text-fg-muted" title="In progress">
@@ -77,8 +97,8 @@ export function StatusCell({ r }: { r: Pick<RequestRecord, "state" | "status"> }
       </span>
     );
   return (
-    <span className="inline-flex items-center gap-2 tabular">
-      <StatusDot tone={statusTone(r.status, r.state)} />
+    <span className="inline-flex items-center gap-2 tabular" title={requestHint(r) && `${requestLabel(r)}. ${requestHint(r)}`}>
+      <StatusDot tone={requestTone(r)} />
       {r.status}
     </span>
   );
@@ -105,14 +125,12 @@ export function statusBadgeTone(status: number): Tone {
   return statusTone(status);
 }
 
-export function StatusPill({ r }: { r: Pick<RequestRecord, "state" | "status"> }) {
-  const tone = statusTone(r.status, r.state);
-  const label =
-    r.state === "in_progress" ? "In progress" : r.state === "interrupted" ? "Interrupted" : `${r.status} ${statusText(r.status)}`.trim();
+export function StatusPill({ r }: { r: StatusOf }) {
+  const tone = requestTone(r);
   return (
-    <span className={cn("inline-flex h-7 shrink-0 items-center gap-2 rounded-full px-3 text-[13.5px] font-medium", badgeTone[tone])}>
+    <span className={cn("inline-flex h-7 shrink-0 items-center gap-2 rounded-full px-3 text-[13.5px] font-medium", badgeTone[tone])} title={requestHint(r)}>
       <StatusDot tone={tone} />
-      {label}
+      {requestLabel(r)}
     </span>
   );
 }

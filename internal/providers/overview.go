@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hoangvu12/iroha/internal/api"
+	"github.com/hoangvu12/iroha/internal/requests"
 	"github.com/hoangvu12/iroha/internal/store"
 )
 
@@ -19,8 +20,8 @@ type Overview struct {
 
 type Traffic struct {
 	Requests      int        `json:"requests" doc:"Requests in the window, in progress included."`
-	Succeeded     int        `json:"succeeded" doc:"Finished with a status below 400."`
-	Failed        int        `json:"failed" doc:"Finished with a status from 400, or interrupted. The success rate is succeeded / (succeeded + failed)."`
+	Succeeded     int        `json:"succeeded" doc:"Finished with a status below 400 and no error."`
+	Failed        int        `json:"failed" doc:"Finished with a status from 400, with an error (a stream that failed after its 200 was sent), or interrupted. The success rate is succeeded / (succeeded + failed)."`
 	LastRequestAt *time.Time `json:"last_request_at,omitempty" doc:"Start of the latest Request in the window."`
 }
 
@@ -43,8 +44,8 @@ type ServedBy struct {
 	Succeeded int    `json:"succeeded"`
 }
 
-const succeeded = "state = 'completed' AND status >= 100 AND status < 400"
-const failed = "state != 'in_progress' AND (status >= 400 OR status < 100)"
+const succeeded = requests.SucceededCond
+const failed = requests.FailedCond
 
 func OverviewRoutes(db *store.DB) []api.Route {
 	return []api.Route{{

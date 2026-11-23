@@ -149,8 +149,8 @@ var Builtin = []Rule{
 	},
 	{
 		Name: "deepai-request-too-large", Code: []string{"theos_request_too_large"},
-		Outcome:     RetryElsewhere,
-		Description: "theos_request_too_large (the deepai-proxy's own answer: the request's prompt costs more than the Theos left on this key): the key is healthy, the request is too big. Try the next key and leave this one as it is.",
+		Outcome: RetryElsewhere, Free: true,
+		Description: "theos_request_too_large (the deepai-proxy's own answer: the request's prompt costs more than the Theos left on this key): the key is healthy, the request is too big for its balance. Try the next key and leave this one as it is; the refusal is instant, so it uses no Attempt of the budget (late in the day most keys are low, and a few such refusals in a row used to fail the Request).",
 	},
 	{
 		Name: "edge-blocked-request", Status: []string{"403"},

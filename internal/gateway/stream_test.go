@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hoangvu12/iroha/internal/gateway"
+	"github.com/hoangvu12/iroha/internal/requests"
 	"github.com/hoangvu12/iroha/internal/testkit"
 )
 
@@ -195,6 +196,16 @@ func TestAStreamWhoseUpstreamStaysSilentEndsWithAnErrorEvent(t *testing.T) {
 	r := readRequest(t, srv, e.Error.RequestID)
 	if r.Status != 200 || r.Error == nil || r.Error.Code != "upstream_timeout" || r.Summary != e.Error.Details.Summary || r.State != "completed" {
 		t.Fatalf("request = %+v", r)
+	}
+	var stats requests.Stats
+	srv.Admin.Get("/api/requests/stats").Expect(200).JSON(&stats)
+	if stats.Requests != 1 || stats.Succeeded != 0 || stats.Failed != 1 {
+		t.Fatalf("a stream failed after its 200 counts as %+v", stats)
+	}
+	var failed requests.RequestPage
+	srv.Admin.Get("/api/requests?status=failed").Expect(200).JSON(&failed)
+	if len(failed.Requests) != 1 || failed.Requests[0].ID != r.ID {
+		t.Fatalf("status=failed lists %+v", failed.Requests)
 	}
 }
 

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -16,11 +17,14 @@ import (
 )
 
 type exchange struct {
-	g        *Gateway
-	out      *callerOutput
-	r        *http.Request
-	ctx      context.Context
-	start    time.Time
+	g     *Gateway
+	out   *callerOutput
+	r     *http.Request
+	ctx   context.Context
+	start time.Time
+	// Cloudflare counts its 100 s cutoff from when it has passed the whole
+	// request on, so every timer guarding it starts when the body is read.
+	bodyRead time.Time
 	rec      requests.Request
 	recorded bool
 	capture  *requests.Capture
@@ -34,7 +38,7 @@ type exchange struct {
 
 func (g *Gateway) newExchange(w http.ResponseWriter, r *http.Request, sh shape.Shape) *exchange {
 	now := g.clock.Now()
-	x := &exchange{g: g, r: r, ctx: r.Context(), start: now,
+	x := &exchange{g: g, r: r, ctx: r.Context(), start: now, bodyRead: now,
 		rec: requests.Request{ID: ids.New("req"), StartedAt: now.UTC(), Route: r.URL.Path, ShapeIn: sh}}
 	x.out = newCallerOutput(w, g.clock, sh, x.rec.ID)
 	x.idempotencyKey = r.Header.Get(idempotencyHeader)
@@ -104,6 +108,22 @@ func (x *exchange) fail(e *api.Error) {
 	} else if x.rec.Status == 0 {
 		x.rec.Status = http.StatusOK
 	}
+}
+
+func (x *exchange) unexpected(err error) *api.Error {
+	var known *api.Error
+	if !errors.As(err, &known) && x.ctx.Err() == nil {
+		x.g.log.Error("serving a Request failed", logs.Kind(logs.KindGeneric), logs.Request(x.rec.ID), "err", err.Error())
+	}
+	return api.AsError(err)
+}
+
+func (x *exchange) failUnlessGone(e *api.Error) {
+	if x.ctx.Err() != nil {
+		x.callerGone()
+		return
+	}
+	x.fail(e)
 }
 
 func (x *exchange) refuseUnrecorded(e *api.Error) {

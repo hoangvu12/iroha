@@ -35,6 +35,12 @@ var Builtin = []Rule{
 		Description: "DashScope access_denied saying \"Model access denied\": this key may not use this model. (access_denied about the key's own restrictions is left to the generic 403 rules.)",
 	},
 	{
+		Name: "dashscope-product-not-activated", Host: hostDashScope, Status: []string{"400"},
+		Code: []string{"invalid_parameter_error"}, Body: `product is not activated`,
+		Outcome:     ModelGap,
+		Description: "DashScope 400 invalid_parameter_error \"The product is not activated\": the account has not activated the product behind this model (third-party models such as MiniMax/... are sold separately), while the key keeps serving its other models. Record a Model Gap.",
+	},
+	{
 		Name: "dashscope-data-inspection", Host: hostDashScope, Code: []string{"data_inspection_failed"},
 		Outcome:     RetryElsewhere,
 		Description: "DashScope data_inspection_failed (content moderation): try the next candidate, another key or region may accept it; the key is fine.",
@@ -174,6 +180,18 @@ var Builtin = []Rule{
 	},
 
 	{
+		Name: "resource-pressure", Code: []string{"resource_pressure"},
+		Outcome: CoolingKey, CoolingSeconds: 30,
+		Description: "resource_pressure (a relay's 503 \"Service temporarily unavailable due to resource pressure. Retry shortly.\"): the server behind this key is overloaded. Cool the key 30 s, so the next Requests start on another key instead of spending their first Attempt here.",
+	},
+	{
+		Name: "router-model-unavailable", Status: []string{"400", "404"},
+		Body:        `unable to determine provider for model|is not available in the active live catalog|ambiguous model '|invalid model name passed in model=`,
+		Outcome:     ModelGap,
+		Description: "A router or LiteLLM proxy in front of the Endpoint cannot route this model for this key (\"Unable to determine provider for model\", \"is not available in the active live catalog for provider\", \"Ambiguous model\", \"Invalid model name passed in model=\"): another key's router may have it. Record a Model Gap; the key keeps serving others.",
+	},
+
+	{
 		Name: "unauthorized", Status: []string{"401"}, Outcome: Invalid,
 		Description: "401: the Provider does not accept the key. It stays out until a test passes or its secret changes.",
 	},
@@ -204,8 +222,13 @@ var Builtin = []Rule{
 		Description: "404 naming a model: this key cannot serve this model; try another key.",
 	},
 	{
-		Name: "endpoint-path-not-found", Status: []string{"404"}, Body: `^\s*404 page not found\s*$|<title>\s*404`, Outcome: RetryElsewhere,
-		Description: "404 that is a web server's page (\"404 page not found\" as plain text, or an HTML page titled 404): the Endpoint's path is wrong, not the request. Try the next candidate (another Endpoint or key); the key is fine.",
+		Name: "model-code-not-found", Status: []string{"400", "404"}, Code: []string{"model_not_found", "model_not_supported"},
+		Outcome:     ModelGap,
+		Description: "400 or 404 with the code model_not_found or model_not_supported, whatever the message says (relays send it with \"No active credentials for provider: openai\" or \"not supported when using Codex with a ChatGPT account\"): this key cannot serve this model; try another key.",
+	},
+	{
+		Name: "endpoint-path-not-found", Status: []string{"404"}, Body: `^\s*404 page not found\s*$|<title>\s*404|(?m:^Route [a-z]+:\S* not found$)`, Outcome: RetryElsewhere,
+		Description: "404 that is a web server's page (\"404 page not found\" as plain text, an HTML page titled 404, or Fastify's message \"Route POST:/path not found\"): the Endpoint's path is wrong, not the request. Try the next candidate (another Endpoint or key); the key is fine.",
 	},
 	{
 		Name: "endpoint-body-too-large", Status: []string{"413"}, Outcome: RetryElsewhere,

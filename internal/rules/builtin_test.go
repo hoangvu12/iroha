@@ -31,6 +31,16 @@ const (
 	deepaiTooLarge         = `{"error":{"message":"This request needs about 21.10 Theos and this key has 8.20 left. Shorten the context or use another model.","code":"theos_request_too_large"}}`
 	cloudflareBlocked      = `{"type":"https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1010/","title":"Error 1010: Access denied","status":403,"detail":"The site owner has blocked access based on your browser's signature.","error_code":1010,"error_name":"browser_signature_banned","owner_action_required":true}`
 	deepaiExhausted        = `{"error":{"message":"You've used today's Theos. They refresh at 2026-01-01T23:43:51+00:00.","type":"theos_exhausted","code":"theos_exhausted"}}`
+	dashscopeNotActivated  = `{"error":{"message":"The product is not activated, please confirm that you have activated products and try again after activation.","type":"invalid_request_error","param":null,"code":"invalid_parameter_error"},"request_id":"3ea9241a-26f3-9f46-99cc-52b2d5de093e"}`
+	relayResourcePressure  = `{"error":{"message":"Service temporarily unavailable due to resource pressure. Retry shortly.","type":"server_error","code":"resource_pressure"}}`
+	relayNoCredentials     = `{"error":{"message":"No active credentials for provider: openai","type":"invalid_request_error","code":"model_not_found"}}`
+	codexNotSupported      = `{"error":{"message":"[400]: The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.","type":"invalid_request_error","code":"model_not_found"}}`
+	deepaiNoSuchModel      = `{"error": {"message": "Model 'gemini-4-neon' is not available on this endpoint.", "type": "model_not_found", "code": "model_not_found"}}`
+	routerUnknownModel     = `{"error":{"message":"Unable to determine provider for model 'claude-fable-5.1'. Use a provider/model prefix (e.g. openai/claude-fable-5.1) or ensure the model is added as a combo entry.","type":"invalid_request_error","code":"bad_request"}}`
+	routerNotInCatalog     = `{"error":{"message":"Model 'minimax/minimax-m3.1-flash' is not available in the active live catalog for provider 'openrouter'.","type":"invalid_request_error","code":"bad_request"}}`
+	routerAmbiguous        = `{"error":{"message":"Ambiguous model 'grok-3-mini'. Use provider/model prefix (ex: in-ai/grok-3-mini or t3chat/grok-3-mini).","type":"invalid_request_error","code":"bad_request"}}`
+	litellmInvalidModel    = `{"error":{"message":"/chat/completions: Invalid model name passed in model=qwen4-max. Call ` + "`/v1/models`" + ` to view available models for your key.","type":"invalid_request_error","param":"model","code":"400"}}`
+	fastifyNoRoute         = `{"message":"Route POST:/api/errors/not-started not found","error":"Not Found","statusCode":404}`
 )
 
 func zai(code string, extra ...string) []byte {
@@ -85,6 +95,7 @@ var quirkCases = []quirkCase{
 	{"403 access_denied naming the model", "FAIL-05", rules.Failure{Host: dsHost, Status: 403, Body: dashscope("access_denied", "Model access denied", "access_denied")}, "dashscope-model-access-denied", rules.ModelGap, 0, 0, 0},
 	{"403 access_denied by key restrictions", "FAIL-05", rules.Failure{Host: dsHost, Status: 403, Body: dashscope("access_denied", "Access denied by API-Key restrictions.", "access_denied")}, "forbidden-account", rules.Invalid, 0, 0, 0},
 	{"400 invalid_parameter_error for a bad temperature", "FAIL-04", rules.Failure{Host: dsHost, Status: 400, Body: []byte(`{"error":{"code":"invalid_parameter_error","message":"The value of temperature must be in [0, 2)."}}`)}, "bad-request", rules.FailRequest, 0, 0, 0},
+	{"400 product not activated for one model", "prod-log-fixes 02", rules.Failure{Host: dsHost, Status: 400, Body: []byte(dashscopeNotActivated)}, "dashscope-product-not-activated", rules.ModelGap, 0, 0, 0},
 	{"data inspection failed", "FAIL-07", rules.Failure{Host: dsHost, Status: 400, Body: dashscope("data_inspection_failed", "Input data may contain inappropriate content.", "data_inspection_failed")}, "dashscope-data-inspection", rules.RetryElsewhere, 0, 0, 0},
 
 	{"1113 no balance", "FAIL-13", rules.Failure{Host: zaiHost, Status: 429, Body: zai("1113")}, "zai-plan-billing", rules.CoolingKey, 0, billing, 0},
@@ -137,6 +148,18 @@ var quirkCases = []quirkCase{
 	{"the proxy says the request is too big for the key", "USE-19", rules.Failure{Host: "deepai.internal", Status: 400, Body: []byte(deepaiTooLarge)}, "deepai-request-too-large", rules.RetryElsewhere, 0, 0, 0},
 	{"Cloudflare blocked the request's signature", "USE-20", rules.Failure{Host: "deepai.internal", Status: 403, Body: []byte(cloudflareBlocked)}, "edge-blocked-request", rules.FailRequest, 0, 0, 0},
 	{"the day's Theos are used up", "USE-21", rules.Failure{Host: "deepai.internal", Status: 403, Body: []byte(deepaiExhausted)}, "deepai-theos-exhausted", rules.CoolingKeyModel, 23*time.Hour + 43*time.Minute + 51*time.Second, 0, 0},
+
+	{"relay 503 under resource pressure", "prod-log-fixes 02", rules.Failure{Host: "ai-gateway.example.io", Status: 503, Body: []byte(relayResourcePressure)}, "resource-pressure", rules.CoolingKey, 0, 30 * time.Second, 0},
+	{"resource pressure as the first event of a 200 stream", "prod-log-fixes 02, FAIL-79", rules.Failure{Host: "ai-gateway.example.io", Status: 200, Body: sse(relayResourcePressure)}, "resource-pressure", rules.CoolingKey, 0, 30 * time.Second, 500},
+	{"404 model_not_found: no credentials for the backing provider", "prod-log-fixes 02", rules.Failure{Host: anyHost, Status: 404, Body: []byte(relayNoCredentials)}, "model-code-not-found", rules.ModelGap, 0, 0, 0},
+	{"400 model_not_found from Codex", "prod-log-fixes 02", rules.Failure{Host: anyHost, Status: 400, Body: []byte(codexNotSupported)}, "model-code-not-found", rules.ModelGap, 0, 0, 0},
+	{"400 model_not_found from the deepai-proxy", "prod-log-fixes 02", rules.Failure{Host: "deepai.internal", Status: 400, Body: []byte(deepaiNoSuchModel)}, "model-code-not-found", rules.ModelGap, 0, 0, 0},
+	{"router cannot determine the provider", "prod-log-fixes 02", rules.Failure{Host: anyHost, Status: 400, Body: []byte(routerUnknownModel)}, "router-model-unavailable", rules.ModelGap, 0, 0, 0},
+	{"router's live catalog lacks the model", "prod-log-fixes 02", rules.Failure{Host: anyHost, Status: 400, Body: []byte(routerNotInCatalog)}, "router-model-unavailable", rules.ModelGap, 0, 0, 0},
+	{"router finds the model ambiguous", "prod-log-fixes 02", rules.Failure{Host: anyHost, Status: 400, Body: []byte(routerAmbiguous)}, "router-model-unavailable", rules.ModelGap, 0, 0, 0},
+	{"LiteLLM invalid model name", "prod-log-fixes 02", rules.Failure{Host: anyHost, Status: 400, Body: []byte(litellmInvalidModel)}, "router-model-unavailable", rules.ModelGap, 0, 0, 0},
+	{"Fastify's 404 for a route it lacks", "prod-log-fixes 02", rules.Failure{Host: "deepai.internal", Status: 404, Body: []byte(fastifyNoRoute)}, "endpoint-path-not-found", rules.RetryElsewhere, 0, 0, 0},
+	{"bad_request that names no routing problem", "prod-log-fixes 02", rules.Failure{Host: anyHost, Status: 400, Body: []byte(`{"error":{"message":"messages: Expected array, received undefined","type":"invalid_request_error","code":"bad_request"}}`)}, "bad-request", rules.FailRequest, 0, 0, 0},
 
 	{"400 credit balance too low", "FAIL-43", rules.Failure{Host: "api.anthropic.com", Status: 400, Body: []byte(anthropicCredit)}, "credit-balance-too-low", rules.CoolingKey, 0, billing, 0},
 	{"402 billing_error", "FAIL-40, FAIL-43", rules.Failure{Host: "api.anthropic.com", Status: 402, Body: []byte(`{"type":"error","error":{"type":"billing_error","message":"Billing issue"}}`)}, "payment-required", rules.CoolingKey, 0, 0, 0},

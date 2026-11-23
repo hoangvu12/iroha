@@ -6,6 +6,8 @@ export interface SeriesPathPoint {
   x: number;
   y: number;
   key: string;
+  /** True when the datum has no number for the series: the line breaks there instead of drawing it at the top. */
+  gap?: boolean;
 }
 
 export function computeSeriesPathPoints(
@@ -18,10 +20,12 @@ export function computeSeriesPathPoints(
   return data.map((datum, index) => {
     const xValue = xAccessor(datum);
     const yValue = datum[dataKey];
+    const gap = typeof yValue !== "number" || !Number.isFinite(yValue);
     return {
       x: xScale(xValue) ?? 0,
-      y: typeof yValue === "number" ? (yScale(yValue) ?? 0) : 0,
+      y: gap ? 0 : (yScale(yValue as number) ?? 0),
       key: String(xValue.getTime?.() ?? index),
+      ...(gap ? { gap } : {}),
     };
   });
 }
@@ -75,6 +79,7 @@ export function seriesPathFromPoints(
   }
 
   const generator = d3Line<SeriesPathPoint>()
+    .defined((point) => !point.gap)
     .x((point) => point.x)
     .y((point) => point.y)
     .curve(curve);

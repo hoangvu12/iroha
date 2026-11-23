@@ -136,7 +136,9 @@ export function useAnimatedSeriesPath({
     );
   };
 
+  const hasGaps = targetPoints.some((point) => point.gap);
   const shouldAnimate =
+    !hasGaps &&
     enabled &&
     !reducedMotion &&
     chartPhase === "ready" &&
@@ -175,7 +177,7 @@ export function useAnimatedSeriesPath({
       points: targetPoints,
       polyline: false,
     };
-    if (from.points.length === 0) {
+    if (from.points.length === 0 || from.points.some((point) => point.gap)) {
       displayedRef.current = { points: targetPoints, polyline: false };
       return;
     }

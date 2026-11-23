@@ -37,13 +37,21 @@ function useColumnX(): (i: number) => number {
   };
 }
 
-/** Labels under the plot; the hovered column's label stands out. */
+/** Roughly the room one label under the plot needs, gap included, so labels never run together. */
+export const LABEL_SPACE = 56;
+
+/** How many labels fit under a plot this wide, at most `max`. */
+export function labelsThatFit(innerWidth: number, max = 12): number {
+  return Math.max(2, Math.min(max, Math.floor(innerWidth / LABEL_SPACE)));
+}
+
+/** Labels under the plot, as many as fit; the hovered column's label stands out. */
 export function AxisLabels({ labels, max = 12 }: { labels: string[]; max?: number }) {
-  const { containerRef, margin, height, tooltipData, data } = useChart();
+  const { containerRef, margin, height, width, tooltipData, data } = useChart();
   const container = useChartPortalContainer(containerRef);
   const xOf = useColumnX();
   if (!container) return null;
-  const step = Math.max(1, Math.ceil(data.length / max));
+  const step = Math.max(1, Math.ceil(data.length / labelsThatFit(width - margin.left - margin.right, max)));
   const hovered = tooltipData?.index ?? null;
   return createPortal(
     <div aria-hidden className="pointer-events-none absolute inset-0">

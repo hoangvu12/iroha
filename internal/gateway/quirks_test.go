@@ -1,6 +1,7 @@
 package gateway_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,77 @@ func TestStreamedErrorBodiesAreClassifiedLikeBufferedOnes(t *testing.T) {
 	if txt := resp.Text(); !strings.HasPrefix(txt, ": OPENROUTER PROCESSING\n\n") || !strings.Contains(txt, `"Hi"`) || !strings.Contains(txt, `" there"`) {
 		t.Fatalf("healthy stream = %q", txt)
 	}
+}
+
+// OmniRoute relays open a 200 stream with an empty "keepalive" chunk and send
+// the upstream's refusal as the next event (req_npnyzpte3ljvwlx6).
+func TestAnErrorEventAfterAnEmptyChunkFailsTheAttempt(t *testing.T) {
+	up := testkit.NewOpenAIChat(t)
+	srv := testkit.Start(t, testkit.Options{HTTPClient: up.Client()})
+	addProviderAt(t, srv, "acme", up.URLAt("onr.example.com"), "sk-test-a", "sk-test-b")
+	caller := srv.Client(issue(t, srv, "pi", all))
+	stream := func(model string) map[string]any {
+		b := chat(model)
+		b["stream"] = true
+		return b
+	}
+	keepalive := `data: {"id":"omniroute-keepalive","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":null}]}` + "\n\n"
+
+	up.Enqueue(testkit.SSE(keepalive,
+		`data: {"error":{"message":"[401]: Missing API key.","type":"authentication_error","code":"invalid_api_key"}}`+"\n\n",
+		`data: {"choices":[{"delta":{},"finish_reason":"stop","index":0}],"created":0,"id":"omniroute-keepalive","model":"m","object":"chat.completion.chunk"}`+"\n\n",
+		"data: [DONE]\n\n"),
+		up.Stream("Hel", "lo"))
+	resp := caller.Post(chatPath, stream("gemini-x")).Expect(200)
+	if txt := resp.Text(); strings.Contains(txt, "Missing API key") || !strings.Contains(txt, "Hel") || !strings.Contains(txt, "[DONE]") {
+		t.Fatalf("stream = %s", txt)
+	}
+	r := readRequest(t, srv, resp.Header.Get("X-Request-Id"))
+	if len(r.Attempts) != 2 {
+		t.Fatalf("attempts = %+v", r.Attempts)
+	}
+	a := r.Attempts[0]
+	if a.Status != 200 || !strings.Contains(a.Reason, "401") || !strings.Contains(a.Reason, "inside a 2xx answer") ||
+		!strings.Contains(a.FailureBody, "Missing API key") || strings.Contains(a.FailureBody, "keepalive") {
+		t.Fatalf("first attempt = %+v", a)
+	}
+
+	// A healthy stream that opens with a role-only chunk reaches the Caller whole.
+	up.Enqueue(testkit.SSE(": keep-alive\n\n",
+		`data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}`+"\n\n",
+		chunk("Hi"), chunk(" there"), "data: [DONE]\n\n"))
+	resp = caller.Post(chatPath, stream("gemini-x")).Expect(200)
+	if txt := resp.Text(); !strings.HasPrefix(txt, ": keep-alive\n\n") || !strings.Contains(txt, `"role":"assistant"`) ||
+		!strings.Contains(txt, `"Hi"`) || !strings.Contains(txt, `" there"`) {
+		t.Fatalf("healthy stream = %q", txt)
+	}
+	if r := readRequest(t, srv, resp.Header.Get("X-Request-Id")); len(r.Attempts) != 1 {
+		t.Fatalf("healthy attempts = %+v", r.Attempts)
+	}
+
+	// A healthy OmniRoute stream keeps its keepalive chunk.
+	up.Enqueue(testkit.SSE(keepalive, chunk("Hi"), "data: [DONE]\n\n"))
+	resp = caller.Post(chatPath, stream("gemini-x")).Expect(200)
+	if txt := resp.Text(); !strings.HasPrefix(txt, `data: {"id":"omniroute-keepalive"`) || !strings.Contains(txt, `"Hi"`) {
+		t.Fatalf("healthy omniroute stream = %q", txt)
+	}
+
+	// Waiting past a keepalive chunk still commits the stream on time.
+	release := make(chan struct{})
+	up.Enqueue(holdChunk(testkit.SSE(keepalive, chunk("Hi"), "data: [DONE]\n\n"), 1, release))
+	ch := make(chan *liveStream, 1)
+	go func() {
+		r := caller.Open(http.MethodPost, chatPath, stream("gemini-x"))
+		ch <- &liveStream{t: t, resp: r, lines: eventLines(r.Body)}
+	}()
+	up.Await(5)
+	srv.Clock.Advance(gateway.StreamCommitAfter)
+	s := headers(t, ch)
+	s.expect(": keep-alive")
+	close(release)
+	s.expect("omniroute-keepalive")
+	s.expect(`"Hi"`)
+	s.rest()
 }
 
 func TestAKeyTestReadsAnErrorInsideA200AsAFailure(t *testing.T) {

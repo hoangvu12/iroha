@@ -48,7 +48,7 @@ func (g *Gateway) ClassifyRoutes() []api.Route {
 	return []api.Route{{
 		Method: http.MethodPost, Path: "/api/providers/{provider}/rules/classify", Tag: "Failure Rules",
 		Summary: "Try a failure against a Provider's Failure Rules: which rule matches and what it does, without sending or storing anything",
-		Description: "Reads the answer exactly as an Attempt on the Endpoint would (an error inside a 2xx answer, codes from the JSON error fields, an event stream by its first data payload, the Endpoint's host for host-limited rules) " +
+		Description: "Reads the answer exactly as an Attempt on the Endpoint would (an error inside a 2xx answer, codes from the JSON error fields, an event stream by its first data payload past empty OpenAI Chat chunks, the Endpoint's host for host-limited rules) " +
 			"and classifies it with the rules in force, switched-off rules skipped. Nothing is sent to the Provider, no Key State changes, no hit is counted and no Audit Entry is written.",
 		Query: []api.Param{audit.DryRun}, Request: ClassifyFailure{}, Response: Classification{},
 		Handle: g.classifyRoute,

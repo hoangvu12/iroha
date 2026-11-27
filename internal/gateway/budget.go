@@ -87,7 +87,8 @@ func (x *exchange) endedEarly(first planner.Candidate, last *planner.Candidate, 
 }
 
 func (x *exchange) judge(set *rules.Set, s step, a requests.Attempt, f *rules.Failure, added cacheAdditions) (tried, outcome) {
-	d := noCredential(set.Classify(*f, x.g.clock.Now()), s.c)
+	now := x.g.clock.Now()
+	d := keylessDecision(set.Classify(*f, now), s.c, len(s.c.Provider.Endpoints), now)
 	if r, ok := refusedCacheAddition(s, added, f, d); ok {
 		return x.askAgainWithoutCacheAdditions(s.c, a, f, r), outcome{refusedCacheAddition: true}
 	}
@@ -160,12 +161,34 @@ func (x *exchange) worked(c planner.Candidate) {
 	}
 }
 
-func noCredential(d rules.Decision, c planner.Candidate) rules.Decision {
+const RelayGrace = 30 * time.Minute
+
+func keylessDecision(d rules.Decision, c planner.Candidate, providerEndpoints int, now time.Time) rules.Decision {
 	if d.Outcome == rules.Invalid && c.Key.Keyless(c.Endpoint) {
 		d.Outcome = rules.RetryElsewhere
 		d.Reason += " (no credential was sent, so the key is not invalid)"
 	}
+	if d.Outcome != rules.RetryElsewhere || d.Free || !servesOnlyThisRelay(c, providerEndpoints) {
+		return d
+	}
+	if last, ok := c.Key.WorkedOn[c.Endpoint.ID]; ok && now.Sub(last) < RelayGrace {
+		return d
+	}
+	d.Outcome = rules.CoolingKey
+	d.Reason += " (a keyless relay that has not served here for " + rules.Seconds(int(RelayGrace/time.Second)) + ", so it cools)"
 	return d
+}
+
+func servesOnlyThisRelay(c planner.Candidate, providerEndpoints int) bool {
+	k := c.Key
+	switch {
+	case k.Secret != "":
+		return false
+	case len(k.Endpoints) == 1:
+		return k.Endpoints[0] == c.Endpoint.ID
+	default:
+		return len(k.Endpoints) == 0 && providerEndpoints == 1
+	}
 }
 
 func (x *exchange) noteProvider(p *planner.Provider) {

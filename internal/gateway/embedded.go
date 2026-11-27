@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 
 	"github.com/hoangvu12/iroha/internal/normalise"
@@ -35,7 +36,7 @@ func answerFailure(resp *http.Response, stream bool, norm normalise.Set, transla
 	if translated {
 		return notJSON(resp), false
 	}
-	return nil, false
+	return htmlPage(resp), false
 }
 
 func embeddedError(resp *http.Response, stream bool) []byte {
@@ -50,11 +51,8 @@ func embeddedError(resp *http.Response, stream bool) []byte {
 	}
 }
 
-// streamError peeks at a stream's first data payloads for an error event.
-// Chunks that say nothing (an OpenAI Chat chunk with an empty delta and no
-// finish_reason, such as OmniRoute's "omniroute-keepalive" sent before its
-// error) are looked past; the first payload that is not one decides. The
-// failure body leaves those chunks out, so rules read the error itself.
+// OmniRoute opens a 200 stream with an empty "omniroute-keepalive" chunk and
+// sends the upstream's refusal as the next event.
 func streamError(resp *http.Response) []byte {
 	br := bufio.NewReaderSize(resp.Body, 32<<10)
 	var seen, failure []byte
@@ -79,11 +77,6 @@ func streamError(resp *http.Response) []byte {
 	return nil
 }
 
-// fillerChunk reports whether a data payload is an OpenAI Chat chunk that
-// carries nothing at all: every choice has no finish_reason and an empty
-// delta, and there is no usage. A role chunk is not filler: it reaches the
-// Caller at once, as before. Holding a filler chunk cannot leave the Caller
-// waiting: the stream still commits StreamCommitAfter the body was read.
 func fillerChunk(payload []byte) bool {
 	var c struct {
 		Choices []struct {
@@ -105,6 +98,22 @@ func fillerChunk(payload []byte) bool {
 
 func bufferedError(resp *http.Response) []byte {
 	return bufferedFailure(resp, rules.EmbeddedError)
+}
+
+// A sleeping Hugging Face Space answers 206 with its landing page.
+func htmlPage(resp *http.Response) []byte {
+	if isEventStream(resp.Header) {
+		return nil
+	}
+	if mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mt == "text/html" {
+		return bufferedFailure(resp, func([]byte) bool { return true })
+	}
+	return bufferedFailure(resp, startsAsHTML)
+}
+
+func startsAsHTML(b []byte) bool {
+	head := bytes.ToLower(bytes.TrimSpace(b[:min(len(b), 64)]))
+	return bytes.HasPrefix(head, []byte("<!doctype html")) || bytes.HasPrefix(head, []byte("<html"))
 }
 
 func notJSON(resp *http.Response) []byte {

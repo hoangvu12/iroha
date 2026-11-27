@@ -152,18 +152,31 @@ func TestAnHTMLPageSentWith200IsAFailedAttemptWhenTranslating(t *testing.T) {
 	}
 }
 
-func TestAnHTMLPageSentWith200PassesThroughUntouched(t *testing.T) {
+func TestAnHTMLPageSentWith200OnPassthroughIsAFailedAttempt(t *testing.T) {
 	srv := testkit.Start(t)
 	up := testkit.NewAnthropic(t)
 	addEndpointProvider(t, srv, "acme", "anthropic-messages", up.URL(), "sk-test-a")
-	page := "<html><body>Maintenance</body></html>"
-	up.Enqueue(testkit.Raw(200, "text/html", page))
-	resp := claudeCaller(t, srv).Post(messagesPath, messages("m")).Expect(200)
-	if resp.Text() != page || resp.Header.Get("Content-Type") != "text/html" || up.Count() != 1 {
-		t.Fatalf("answer = %q (%s), upstream calls %d", resp.Body, resp.Header.Get("Content-Type"), up.Count())
+	confAddKeys(t, srv, "sk-test-b")
+	caller := claudeCaller(t, srv)
+	page := testkit.Raw(200, "text/html", "<html><body>Maintenance</body></html>")
+
+	up.Enqueue(page)
+	resp := caller.Post(messagesPath, messages("m")).Expect(200)
+	if m := resp.Map(); m["type"] != "message" || up.Count() != 2 {
+		t.Fatalf("answer = %s, upstream calls %d", resp.Body, up.Count())
 	}
-	if r := readRequest(t, srv, resp.Header.Get("X-Request-Id")); r.Status != 200 || r.Error != nil || r.AttemptCount != 1 {
+	r := readRequest(t, srv, resp.Header.Get("X-Request-Id"))
+	if a := r.Attempts[0]; r.Status != 200 || r.Error != nil || len(r.Attempts) != 2 || a.Status != 200 || a.Rule != "server-error" ||
+		!strings.Contains(a.FailureBody, "Maintenance") || !strings.Contains(a.Reason, "sent inside a 2xx answer") {
 		t.Fatalf("request = %+v", r)
+	}
+
+	srv.SkipShortWaits(time.Second)
+	up.Default(page)
+	var e confAnthropicError
+	caller.Post(messagesPath, messages("m")).Expect(502).JSON(&e)
+	if e.Error.Code != "upstream_failed" || !strings.Contains(e.Error.Message, "Maintenance") {
+		t.Fatalf("error = %+v", e)
 	}
 }
 

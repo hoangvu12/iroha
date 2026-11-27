@@ -21,7 +21,7 @@ type ClassifyFailure struct {
 	Body        string            `json:"body,omitempty" doc:"The response body as the Provider sent it: JSON, text, an HTML page or a server-sent event stream (data: lines). A 2xx body is read as an Attempt reads it: an error inside it is a failure."`
 	Headers     map[string]string `json:"headers,omitempty" doc:"Response headers, such as Retry-After. Without Content-Type, a body starting with data:, event: or : is read as an event stream, one starting with { or [ as JSON."`
 	Timeout     bool              `json:"timeout,omitempty" doc:"With status 0: no response arrived within the time budget."`
-	Translated  bool              `json:"translated,omitempty" doc:"true: the answer would be translated to the Caller's Shape (the Caller used another Shape than the Endpoint's), so a whole 2xx body that is not JSON (an HTML page) is a failure, read as a 502. Default false: passthrough, where such a body is relayed as it came."`
+	Translated  bool              `json:"translated,omitempty" doc:"true: the answer would be translated to the Caller's Shape (the Caller used another Shape than the Endpoint's), so a whole 2xx body that is not JSON (an HTML page) is a failure, read as a 502. Default false: passthrough, where only an HTML page (text/html, or a body starting <!doctype html or <html) is a failure and any other body is relayed as it came."`
 	Model       string            `json:"model,omitempty" doc:"The model the Attempt asked for; named in the result's key_effect for per-model outcomes."`
 	Endpoint    string            `json:"endpoint,omitempty" doc:"Name or ID of the Endpoint that answered; rules limited to a host match on its host. Default: the Provider's first Endpoint."`
 	UpstreamKey string            `json:"upstream_key,omitempty" doc:"Name or ID of the Upstream Key that was sent. A keyless key (empty secret), like an Endpoint with auth style none, sent no credential, so an invalid verdict becomes retry_elsewhere as in an Attempt."`
@@ -94,7 +94,7 @@ func (g *Gateway) classifyRoute(c *api.Call) (any, error) {
 	}
 	f.Provider, f.Host = rt.Handle, out.Host
 	now := g.clock.Now()
-	d := noCredential(g.rules().Classify(f, now), planner.Candidate{Endpoint: ep, Key: key})
+	d := keylessDecision(g.rules().Classify(f, now), planner.Candidate{Endpoint: ep, Key: key}, len(rt.Endpoints), now)
 	out.Rule, out.Outcome, out.Status, out.Reason = d.Rule, d.Outcome, d.Status, d.Reason
 	out.Embedded = embedded
 	out.RequestEffect = d.Outcome.RequestEffect()

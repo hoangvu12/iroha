@@ -225,7 +225,8 @@ func (g *Gateway) testKey(ctx context.Context, rt *providers.Routing, k *planner
 			return res, err
 		}
 	} else {
-		d := noCredential(g.rules().Classify(*f, g.clock.Now()), c)
+		now := g.clock.Now()
+		d := keylessDecision(g.rules().Classify(*f, now), c, len(rt.Endpoints), now)
 		res.Rule, res.Outcome, res.Reason = d.Rule, string(d.Outcome), d.Reason
 		res.Action = "Key State unchanged."
 		switch d.Outcome {

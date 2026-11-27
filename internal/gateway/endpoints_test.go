@@ -116,17 +116,17 @@ func TestAKeylessRefusalDoesNotMakeTheKeyInvalid(t *testing.T) {
 
 	up.Enqueue(up.Error(401, "this relay needs a key"))
 	var ce callerError
-	caller.Post(chatPath, chat("m")).Expect(502).JSON(&ce)
-	if a := ce.Error.Details.Attempts; len(a) != 1 || a[0].Outcome != "retry_elsewhere" || !strings.Contains(a[0].Reason, "no credential") {
+	caller.Post(chatPath, chat("m")).Expect(503).JSON(&ce)
+	if a := ce.Error.Details.Attempts; len(a) != 1 || a[0].Outcome != "cooling_key" || !strings.Contains(a[0].Reason, "no credential") {
 		t.Fatalf("attempts = %+v", ce.Error.Details.Attempts)
 	}
-	if k := readKey(t, srv, "free"); k.State.State != "active" {
+	if k := readKey(t, srv, "free"); k.State.State != "cooling" {
 		t.Fatalf("keyless key = %+v", k.State)
 	}
 	up.Enqueue(up.Error(401, "this relay needs a key"))
 	var res gateway.KeyTestResult
 	srv.Admin.Post("/api/providers/acme/keys/free/test?model=m", nil).Expect(200).JSON(&res)
-	if res.Passed || res.Outcome != "retry_elsewhere" || res.State.State != "active" {
+	if res.Passed || res.Outcome != "cooling_key" || res.State.State != "cooling" {
 		t.Fatalf("keyless test = %+v", res)
 	}
 }

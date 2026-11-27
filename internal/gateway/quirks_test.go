@@ -240,6 +240,40 @@ func TestAnErrorEventAfterAnEmptyChunkFailsTheAttempt(t *testing.T) {
 	s.rest()
 }
 
+func TestAnHTMLPageSentWith2xxOnPassthroughIsAFailedAttempt(t *testing.T) {
+	up := testkit.NewOpenAIChat(t)
+	srv := testkit.Start(t, testkit.Options{HTTPClient: up.Client()})
+	addProviderAt(t, srv, "acme", up.URLAt("relay.hf.space"), "sk-test-a", "sk-test-b")
+	caller := srv.Client(issue(t, srv, "pi", all))
+	landing := testkit.Raw(206, "text/html; charset=utf-8", "<!DOCTYPE html>\n<html><head><title>Hugging Face</title></head></html>")
+
+	for _, streamed := range []bool{false, true} {
+		body := chat("gemini-x")
+		if streamed {
+			body["stream"] = true
+			up.Enqueue(landing, up.Stream("Hel", "lo"))
+		} else {
+			up.Enqueue(landing, up.Text("Hello"))
+		}
+		resp := caller.Post(chatPath, body).Expect(200)
+		if txt := resp.Text(); strings.Contains(txt, "Hugging Face") || !strings.Contains(txt, "Hel") {
+			t.Fatalf("streamed=%v answer = %s", streamed, txt)
+		}
+		r := readRequest(t, srv, resp.Header.Get("X-Request-Id"))
+		if len(r.Attempts) != 2 {
+			t.Fatalf("streamed=%v attempts = %+v", streamed, r.Attempts)
+		}
+		if a := r.Attempts[0]; a.Status != 206 || a.Rule != "server-error" || a.Outcome != "retry_elsewhere" || !strings.Contains(a.FailureBody, "Hugging Face") {
+			t.Fatalf("streamed=%v first attempt = %+v", streamed, a)
+		}
+	}
+
+	up.Enqueue(testkit.Raw(200, "text/plain", "OK"))
+	if txt := caller.Post(chatPath, chat("gemini-x")).Expect(200).Text(); txt != "OK" {
+		t.Fatalf("plain text on passthrough = %q", txt)
+	}
+}
+
 func TestAKeyTestReadsAnErrorInsideA200AsAFailure(t *testing.T) {
 	up := testkit.NewOpenAIChat(t)
 	srv := testkit.Start(t, testkit.Options{HTTPClient: up.Client()})

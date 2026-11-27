@@ -132,8 +132,16 @@ func TestClassifySaysEmbeddedOnlyForAnErrorInsideA2xxAndReadsTranslatedAnswers(t
 	}
 
 	page := map[string]any{"status": 200, "body": "<html><body>Sign in</body></html>"}
-	if c := classify(t, srv, page); c.Failure || c.RequestEffect != "Relay the answer" {
+	if c := classify(t, srv, page); !c.Failure || c.Status != 502 || c.Rule != "server-error" || c.RequestEffect != "Try next key" {
 		t.Fatalf("HTML on passthrough = %+v", c)
+	}
+	text := map[string]any{"status": 200, "body": "OK"}
+	if c := classify(t, srv, text); c.Failure || c.RequestEffect != "Relay the answer" {
+		t.Fatalf("text on passthrough = %+v", c)
+	}
+	text["translated"] = true
+	if c := classify(t, srv, text); !c.Failure || c.Status != 502 {
+		t.Fatalf("text on a translated path = %+v", c)
 	}
 	page["translated"] = true
 	c = classify(t, srv, page)

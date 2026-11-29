@@ -16,6 +16,9 @@ func (r *reportedModel) read(p []byte) {
 	if r == nil || r.model != "" || len(p) == 0 || p[0] != '{' {
 		return
 	}
+	if r.shape == shape.OpenAIChat && fillerChunk(p) {
+		return
+	}
 	r.model = specOrChat(r.shape).reported(p)
 }
 

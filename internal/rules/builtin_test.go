@@ -82,6 +82,7 @@ var billing = rules.BillingCooling * time.Second
 
 var quirkCases = []quirkCase{
 	{"arrearage", "FAIL-01", rules.Failure{Host: dsHost, Status: 400, Body: []byte(dashscopeArrearage)}, "dashscope-arrearage", rules.CoolingKey, 0, billing, 0},
+	{"arrearage on maas.qianwenaiapi.com", "FAIL-01", rules.Failure{Host: "maas.qianwenaiapi.com", Status: 400, Body: []byte(dashscopeArrearage)}, "dashscope-arrearage", rules.CoolingKey, 0, billing, 0},
 	{"arrearage flat envelope, CN region", "FAIL-01", rules.Failure{Host: "dashscope.aliyuncs.com", Status: 400, Body: []byte(dashscopeArrearageFlat)}, "dashscope-arrearage", rules.CoolingKey, 0, billing, 0},
 	{"arrearage on a host that is not DashScope", "FAIL-01", rules.Failure{Host: anyHost, Status: 400, Body: []byte(dashscopeArrearage)}, "bad-request", rules.FailRequest, 0, 0, 0},
 	{"arrearage as an event-stream body", "FAIL-01, FAIL-79", rules.Failure{Host: dsHost, Status: 400, Body: sse(dashscopeArrearage)}, "dashscope-arrearage", rules.CoolingKey, 0, billing, 0},
@@ -175,6 +176,12 @@ var quirkCases = []quirkCase{
 	{"ModelScope 403 email verification", "FAIL-47", rules.Failure{Host: "api-inference.modelscope.cn", Status: 403,
 		Body: []byte(`{"errors":{"message":"Please complete your profile via email verification before using API-Inference."}}`)}, "forbidden-account", rules.Invalid, 0, 0, 0},
 	{"403 naming the balance", "FAIL-47", rules.Failure{Host: anyHost, Status: 403, Body: []byte(`{"error":{"message":"Your account balance is insufficient."}}`)}, "forbidden-billing", rules.CoolingKey, 0, billing, 0},
+	{"403 billing inside a 200 stream with bracketed status", "req_cfdhm3zb3zbfreia", rules.Failure{Host: anyHost, Status: 200,
+		Body: sse(`{"error":{"message":"[gemini/gemini-4-neon] [403]: There are issues with your billing account, please resolve / pay your outstanding balance","retry_after":24,"reset_at":"2026-01-01T00:00:24Z"}}`)}, "forbidden-billing", rules.CoolingKey, 24 * time.Second, billing, 403},
+	{"429 model_cooldown inside a 200 stream with reset_seconds", "req_cfdhm3zb3zbfreia", rules.Failure{Host: anyHost, Status: 200,
+		Body: sse(`{"error":{"message":"All credentials for model gemini-4-neon are cooling down","type":"rate_limit_error","code":"model_cooldown","reset_seconds":1800,"retry_after":"2026-01-01T00:30:00Z"}}`)}, "rate-limited", rules.CoolingKeyModel, 30 * time.Minute, 0, 429},
+	{"429 with past retry_after falls through to future reset_at", "req_2nqng7vfryz72kgm", rules.Failure{Host: anyHost, Status: 200,
+		Body: sse(`{"error":{"message":"All credentials are cooling down","type":"rate_limit_error","code":"model_cooldown","retry_after":"2025-12-31T00:00:00Z","reset_at":"2026-01-01T01:00:00Z"}}`)}, "rate-limited", rules.CoolingKeyModel, time.Hour, 0, 429},
 	{"error with no status inside a 200 answer", "FAIL-41", rules.Failure{Host: anyHost, Status: 200, Body: []byte(`{"error":{"message":"upstream exploded"}}`)}, "server-error", rules.RetryElsewhere, 0, 0, 502},
 }
 

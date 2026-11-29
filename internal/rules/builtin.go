@@ -260,7 +260,7 @@ var Builtin = []Rule{
 const BillingCooling = 900
 
 const (
-	hostDashScope  = "aliyuncs.com"
+	hostDashScope  = "aliyuncs.com,qianwenaiapi.com"
 	hostZai        = "z.ai,bigmodel.cn"
 	hostMiniMax    = "minimax.io,minimaxi.com,minimax.chat"
 	hostMistral    = "mistral.ai"

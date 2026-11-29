@@ -74,3 +74,31 @@ func TestTheAttemptRecordsTheModelTheUpstreamSaysServedIt(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepaliveFillerChunksDoNotMaskReportedModel(t *testing.T) {
+	up := testkit.NewOpenAIChat(t)
+	srv := testkit.Start(t)
+	addEndpointProvider(t, srv, "acme", "openai-chat", up.URL(), "sk-test-acme")
+	caller := srv.Client(issue(t, srv, "pi", all))
+
+	up.Enqueue(testkit.SSE(
+		": keep-alive\n\n",
+		`data: {"id":"chatcmpl-keepalive","object":"chat.completion.chunk","created":0,"model":"keepalive","choices":[]}`+"\n\n",
+		`data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"gemini-4-neon-001","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":null}]}`+"\n\n",
+		`data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"gemini-4-neon-001","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"reasoning_tokens":3}}`+"\n\n",
+		"data: [DONE]\n\n",
+	))
+	b := chatBody("auto/gemini")
+	b["stream"] = true
+	resp := caller.Post("/providers/acme/v1/chat/completions", b).Expect(200)
+	r := readRequest(t, srv, resp.Header.Get("X-Request-Id"))
+	if len(r.Attempts) != 1 {
+		t.Fatalf("attempts = %+v", r.Attempts)
+	}
+	if got := r.Attempts[0].ReportedModel; got != "gemini-4-neon-001" {
+		t.Errorf("reported_model = %q, want gemini-4-neon-001", got)
+	}
+	if r.Usage == nil || r.Usage.Reasoning != 3 {
+		t.Errorf("usage = %+v, want reasoning=3", r.Usage)
+	}
+}

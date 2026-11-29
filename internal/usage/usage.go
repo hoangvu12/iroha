@@ -146,6 +146,7 @@ type openAIChat struct {
 		PromptCacheHitTokens    int64 `json:"prompt_cache_hit_tokens"`
 		CachedTokens            int64 `json:"cached_tokens"`
 		CacheWriteTokens        int64 `json:"cache_write_tokens"`
+		ReasoningTokens         int64 `json:"reasoning_tokens"`
 		CompletionTokensDetails *struct {
 			ReasoningTokens int64 `json:"reasoning_tokens"`
 		} `json:"completion_tokens_details"`
@@ -205,8 +206,9 @@ func FromOpenAIChat(b []byte) (u Usage, ok bool) {
 	if c.CompletionTokens != nil {
 		u.Output = *c.CompletionTokens
 	}
+	u.Reasoning = c.ReasoningTokens
 	if d := c.CompletionTokensDetails; d != nil {
-		u.Reasoning = d.ReasoningTokens
+		u.Reasoning = max(u.Reasoning, d.ReasoningTokens)
 	}
 	return u, true
 }

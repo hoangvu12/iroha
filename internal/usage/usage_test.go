@@ -63,6 +63,12 @@ func TestCacheReadsAndWritesAreReadForEveryProviderFamily(t *testing.T) {
 			want: Usage{Input: 300, Output: 4, CacheWrite: 120},
 		},
 		{
+			name: "OpenAI Chat top-level reasoning_tokens",
+			sh:   shape.OpenAIChat,
+			body: `{"usage":{"prompt_tokens":506,"completion_tokens":57,"total_tokens":563,"reasoning_tokens":30}}`,
+			want: Usage{Input: 506, Output: 57, Reasoning: 30},
+		},
+		{
 			name: "OpenAI Responses: input_tokens_details.cache_write_tokens",
 			sh:   shape.OpenAIResponses,
 			events: []string{

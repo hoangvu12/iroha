@@ -338,6 +338,8 @@ func baseRespCode(obj map[string]any) string {
 	return ""
 }
 
+var bracketedStatus = regexp.MustCompile(`\[([45]\d\d)\]:`)
+
 func embeddedStatus(doc any) int {
 	obj := rootObject(doc)
 	if obj == nil {
@@ -352,6 +354,15 @@ func embeddedStatus(doc any) int {
 	for _, v := range []any{e["type"], e["code"], e["status"], obj["code"]} {
 		if n, ok := statusOfType[strings.ToLower(scalar(v))]; ok {
 			return n
+		}
+	}
+	for _, v := range []any{e["message"], obj["message"]} {
+		if s, ok := v.(string); ok {
+			if m := bracketedStatus.FindStringSubmatch(s); m != nil {
+				if n, err := strconv.Atoi(m[1]); err == nil {
+					return n
+				}
+			}
 		}
 	}
 	return http.StatusBadGateway
@@ -606,8 +617,17 @@ func clip(s string, n int) string {
 
 func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 
+var defaultResetSources = []resetSource{
+	{kind: "header", arg: "retry-after-ms"},
+	{kind: "header", arg: "retry-after"},
+	{kind: "json", arg: "error.reset_seconds"},
+	{kind: "json", arg: "error.retry_after"},
+	{kind: "json", arg: "error.reset_at"},
+}
+
 func resetTime(sources []resetSource, h http.Header, in *input, now time.Time) time.Time {
-	all := append(slices.Clone(sources), resetSource{kind: "header", arg: "retry-after-ms"}, resetSource{kind: "header", arg: "retry-after"})
+	all := append(slices.Clone(sources), defaultResetSources...)
+	var past time.Time
 	for _, src := range all {
 		var v string
 		switch src.kind {
@@ -615,7 +635,13 @@ func resetTime(sources []resetSource, h http.Header, in *input, now time.Time) t
 			v = h.Get(src.arg)
 			if strings.EqualFold(src.arg, "retry-after-ms") && v != "" {
 				if n, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && n >= 0 {
-					return capReset(now.Add(time.Duration(n*float64(time.Millisecond))), now)
+					t := capReset(now.Add(time.Duration(n*float64(time.Millisecond))), now)
+					if t.After(now) {
+						return t
+					}
+					if past.IsZero() {
+						past = t
+					}
 				}
 				continue
 			}
@@ -627,10 +653,15 @@ func resetTime(sources []resetSource, h http.Header, in *input, now time.Time) t
 			}
 		}
 		if t, ok := ParseReset(v, now); ok {
-			return t
+			if t.After(now) {
+				return t
+			}
+			if past.IsZero() {
+				past = t
+			}
 		}
 	}
-	return time.Time{}
+	return past
 }
 
 func lookup(doc any, path string) any {

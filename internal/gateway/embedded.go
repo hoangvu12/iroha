@@ -81,6 +81,7 @@ func fillerChunk(payload []byte) bool {
 	var c struct {
 		Choices []struct {
 			Delta        map[string]any `json:"delta"`
+			Message      map[string]any `json:"message"`
 			FinishReason any            `json:"finish_reason"`
 		} `json:"choices"`
 		Usage any `json:"usage"`
@@ -89,7 +90,7 @@ func fillerChunk(payload []byte) bool {
 		return false
 	}
 	for _, ch := range c.Choices {
-		if ch.FinishReason != nil || len(ch.Delta) > 0 {
+		if ch.FinishReason != nil || len(ch.Delta) > 0 || len(ch.Message) > 0 {
 			return false
 		}
 	}

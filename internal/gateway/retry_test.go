@@ -42,10 +42,10 @@ func label(s step) string {
 	switch s.kind {
 	case replay:
 		l = "replay " + l
-	case retryWithoutCacheAdditions:
+	case askAgain:
 		l = "again " + l
 	}
-	if s.withoutCacheAdditions {
+	if s.adjust&withoutCacheAdditions != 0 {
 		l += " without cache additions"
 	}
 	return l
@@ -64,7 +64,7 @@ var (
 	coolingModel   = failed(rules.CoolingKeyModel, 429)
 	modelGap       = failed(rules.ModelGap, 404)
 	timedOut       = outcome{decision: rules.Decision{Outcome: rules.RetryElsewhere}, timeout: true}
-	refusedCaching = outcome{refusedCacheAddition: true}
+	refusedCaching = outcome{askAgain: withoutCacheAdditions}
 )
 
 func withEffect(o outcome, e keystate.Effect) outcome {
@@ -313,7 +313,7 @@ func TestReplayPause(t *testing.T) {
 func TestARefusedCacheAddition(t *testing.T) {
 	first := step{c: candidates(t, "a@e1:m")[0]}
 	plain := first
-	plain.withoutCacheAdditions = true
+	plain.adjust = withoutCacheAdditions
 	translated := cacheAdditions{fields: []string{"cache_control", "metadata"}}
 	passthrough := cacheAdditions{fields: []string{"prompt_cache_key"}, passthrough: true}
 	body := func(status int, b string) *rules.Failure { return &rules.Failure{Status: status, Body: []byte(b)} }

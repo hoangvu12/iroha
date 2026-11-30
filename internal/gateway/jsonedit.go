@@ -79,6 +79,22 @@ func setField(obj []byte, key string, value []byte) ([]byte, bool) {
 	return b.Bytes(), true
 }
 
+func renameField(obj []byte, from, to string) ([]byte, bool) {
+	s, ok := locate(obj, from)
+	if !ok || !s.found {
+		return obj, false
+	}
+	k, _ := json.Marshal(from)
+	i := bytes.LastIndex(obj[:s.start], k)
+	if i < 0 || len(bytes.Trim(obj[i+len(k):s.start], " \t\r\n:")) > 0 {
+		return obj, false
+	}
+	nk, _ := json.Marshal(to)
+	out := make([]byte, 0, len(obj)+len(nk)-len(k))
+	out = append(append(append(out, obj[:i]...), nk...), obj[i+len(k):]...)
+	return out, true
+}
+
 func jsonString(s string) []byte {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)

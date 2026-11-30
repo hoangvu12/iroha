@@ -80,7 +80,7 @@ type ChatCompletionRequest struct {
 }
 
 const chatDescription = "OpenAI Chat Completions passthrough. Authenticate with \"Authorization: Bearer <Gateway Key>\", or the key in an x-api-key or api-key header; " +
-	"Caller credentials are never forwarded. The body reaches the Provider unchanged except the model (Endpoint renames) and, on streams, " +
+	"Caller credentials are never forwarded. The body reaches the Provider unchanged except the model (Endpoint renames), max_tokens renamed to max_completion_tokens when an Endpoint refuses it, and, on streams, " +
 	"stream_options.include_usage (so token usage is recorded; the extra usage chunk is not shown to Callers who did not ask for it). " +
 	"The answer passes through with its status, its model field set to the model you asked for, and an x-request-id header naming the Request in GET /api/requests/{request}. " +
 	"A Provider that does not exist, is disabled or archived, or is outside the Gateway Key's scope gets the same 403 provider_not_allowed. " +

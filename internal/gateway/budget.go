@@ -52,16 +52,16 @@ func (x *exchange) serve(cands []planner.Candidate, body []byte, cr callerReques
 			x.noteProvider(s.c.Provider)
 		}
 		last = &s.c
-		a, f, added := x.attempt(s, body, cr)
+		a, f, sent := x.attempt(s, body, cr)
 		if f == nil {
 			x.answered(cands[0], s.c, a, failed)
 			return
 		}
-		t, o := x.judge(set, s, a, f, added)
+		t, o := x.judge(set, s, a, f, sent)
 		x.recordAttempt(t.attempt)
 		failed = append(failed, t)
 		policy.Record(s, o)
-		if !o.refusedCacheAddition && x.ctx.Err() != nil {
+		if o.askAgain == 0 && x.ctx.Err() != nil {
 			x.endedEarly(cands[0], last, failed)
 			return
 		}
@@ -86,11 +86,14 @@ func (x *exchange) endedEarly(first planner.Candidate, last *planner.Candidate, 
 	x.summarize(failed, nil, "")
 }
 
-func (x *exchange) judge(set *rules.Set, s step, a requests.Attempt, f *rules.Failure, added cacheAdditions) (tried, outcome) {
+func (x *exchange) judge(set *rules.Set, s step, a requests.Attempt, f *rules.Failure, sent sentBody) (tried, outcome) {
 	now := x.g.clock.Now()
+	if refusedMaxTokens(sent, f) {
+		return askAgainWithMaxCompletionTokens(a, f), outcome{askAgain: maxCompletionTokens}
+	}
 	d := keylessDecision(set.Classify(*f, now), s.c, len(s.c.Provider.Endpoints), now)
-	if r, ok := refusedCacheAddition(s, added, f, d); ok {
-		return x.askAgainWithoutCacheAdditions(s.c, a, f, r), outcome{refusedCacheAddition: true}
+	if r, ok := refusedCacheAddition(s, sent.cache, f, d); ok {
+		return x.askAgainWithoutCacheAdditions(s.c, a, f, r), outcome{askAgain: withoutCacheAdditions}
 	}
 	t := x.applyDecision(s.c, a, f, d)
 	return t, outcome{decision: d, effect: t.effect, timeout: f.Timeout, answerHeader: f.Header, at: x.g.clock.Now()}

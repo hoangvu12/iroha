@@ -129,7 +129,7 @@ type upstreamCall struct {
 	tr     *translate.Translation
 	pass   *passRelay
 	norm   normalise.Set
-	added  cacheAdditions
+	sent   sentBody
 }
 
 func (x *exchange) prepare(s step, body []byte, cr callerRequest) (upstreamCall, *api.Error) {
@@ -142,7 +142,7 @@ func (x *exchange) prepare(s step, body []byte, cr callerRequest) (upstreamCall,
 	}
 	if ep == cr.shape {
 		out, injected := preparePassthrough(body, cr, c.WireModel)
-		out, call.added = x.passthroughCaching(c, out, s.withoutCacheAdditions)
+		out, call.sent.cache = x.passthroughCaching(c, out, s.adjust&withoutCacheAdditions != 0)
 		call.body = call.norm.RequestBody(out)
 		call.pass = &passRelay{shape: ep, model: cr.model, dropUsageChunk: injected}
 		return call, nil
@@ -153,7 +153,7 @@ func (x *exchange) prepare(s step, body []byte, cr callerRequest) (upstreamCall,
 		call.header.Del("Anthropic-Beta")
 	}
 	tr, err := translate.New(cr.shape, ep, translate.Options{Model: cr.model, ID: x.rec.ID, Now: x.g.clock.Now(), Stream: cr.stream,
-		Caching: x.cachingFor(c, s.withoutCacheAdditions)})
+		Caching: x.cachingFor(c, s.adjust&withoutCacheAdditions != 0)})
 	if err != nil {
 		return call, api.Errorf(http.StatusInternalServerError, "translation_failed", "Report this; the Request cannot be translated.", "%v", err)
 	}
@@ -171,11 +171,11 @@ func (x *exchange) prepare(s step, body []byte, cr callerRequest) (upstreamCall,
 		return call, api.Errorf(http.StatusInternalServerError, "translation_failed", "Report this with the Request ID; the request could not be translated.", "%v", err)
 	}
 	call.body, call.tr = call.norm.RequestBody(out), tr
-	call.added = cacheAdditions{fields: tr.Added}
+	call.sent.cache = cacheAdditions{fields: tr.Added}
 	return call, nil
 }
 
-func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.Attempt, failure *rules.Failure, added cacheAdditions) {
+func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.Attempt, failure *rules.Failure, sent sentBody) {
 	g := x.g
 	c, deadline := s.c, s.deadline
 	started := g.clock.Now()
@@ -194,8 +194,12 @@ func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.At
 	if perr != nil {
 		a.Error = perr.Message
 		x.fail(perr)
-		return a, nil, call.added
+		return a, nil, call.sent
 	}
+	if s.adjust&maxCompletionTokens != 0 {
+		call.body = withMaxCompletionTokens(call.body)
+	}
+	call.sent.shape, call.sent.body = c.Endpoint.Shape, call.body
 	ctx, disarm, release := deadlineContext(x.ctx, g.clock, deadline)
 	defer release()
 	req, err := outbound(ctx, c, call.header, call.body, opFor(c.Endpoint.Shape, c.WireModel, cr.stream), cr.stream)
@@ -203,7 +207,7 @@ func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.At
 		a.Error = err.Error()
 		x.fail(api.Errorf(http.StatusBadGateway, "endpoint_misconfigured",
 			"Ask the Owner to fix the Endpoint (GET /api/providers/"+handle+"/endpoints).", "%s", a.Error))
-		return a, nil, call.added
+		return a, nil, call.sent
 	}
 	if req.Header.Get(idempotencyHeader) == "" {
 		req.Header.Set(idempotencyHeader, x.idempotencyKey)
@@ -214,13 +218,13 @@ func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.At
 		switch {
 		case x.ctx.Err() != nil:
 			x.stopped()
-			return a, nil, call.added
+			return a, nil, call.sent
 		case context.Cause(ctx) == errFirstByte:
 			a.Error = fmt.Sprintf("no response within the time budget (%s)", deadline.Sub(x.bodyRead).Round(time.Second))
 			f.Timeout = true
 		}
 		f.Err = a.Error
-		return a, f, call.added
+		return a, f, call.sent
 	}
 	defer resp.Body.Close()
 	a.Status = resp.StatusCode
@@ -232,7 +236,7 @@ func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.At
 		x.fail(api.Errorf(http.StatusBadGateway, "upstream_redirect",
 			"Ask the Owner to set the Endpoint URL to where the Provider redirects; Iroha never follows redirects.",
 			"Provider %s answered %d, a redirect.", handle, resp.StatusCode))
-		return a, nil, call.added
+		return a, nil, call.sent
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		data, err := failureBody(resp)
@@ -241,7 +245,7 @@ func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.At
 		}
 		f.Status, f.Header, f.Body = resp.StatusCode, resp.Header.Clone(), data
 		a.FailureHeaders, a.FailureBody = failureHeaders(resp.Header), string(data)
-		return a, f, call.added
+		return a, f, call.sent
 	}
 	disarm()
 	if !cr.stream {
@@ -252,7 +256,7 @@ func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.At
 	if body, _ := answerFailure(resp, cr.stream, call.norm, call.tr != nil); body != nil {
 		f.Status, f.Header, f.Body = resp.StatusCode, resp.Header.Clone(), body
 		a.FailureHeaders, a.FailureBody = failureHeaders(resp.Header), string(body)
-		return a, f, call.added
+		return a, f, call.sent
 	}
 
 	stream := cr.stream && isEventStream(resp.Header)
@@ -279,7 +283,7 @@ func (x *exchange) attempt(s step, body []byte, cr callerRequest) (a requests.At
 		a.FirstByteMs = ms(t.Sub(started))
 		x.rec.FirstByteMs = ms(t.Sub(x.start))
 	}
-	return a, nil, call.added
+	return a, nil, call.sent
 }
 
 func failureHeaders(h http.Header) map[string]string {

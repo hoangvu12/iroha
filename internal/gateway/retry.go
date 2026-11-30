@@ -11,6 +11,7 @@ import (
 	"github.com/hoangvu12/iroha/internal/keystate"
 	"github.com/hoangvu12/iroha/internal/planner"
 	"github.com/hoangvu12/iroha/internal/rules"
+	"github.com/hoangvu12/iroha/internal/shape"
 )
 
 type stopReason string
@@ -27,25 +28,32 @@ type stepKind int
 const (
 	firstTry stepKind = iota
 	replay
-	retryWithoutCacheAdditions
+	askAgain
+)
+
+type adjustments uint8
+
+const (
+	withoutCacheAdditions adjustments = 1 << iota
+	maxCompletionTokens
 )
 
 type step struct {
-	c                     planner.Candidate
-	kind                  stepKind
-	seq                   int
-	deadline              time.Time
-	notBefore             time.Time
-	withoutCacheAdditions bool
+	c         planner.Candidate
+	kind      stepKind
+	seq       int
+	deadline  time.Time
+	notBefore time.Time
+	adjust    adjustments
 }
 
 type outcome struct {
-	decision             rules.Decision
-	effect               keystate.Effect
-	timeout              bool
-	answerHeader         http.Header
-	at                   time.Time
-	refusedCacheAddition bool
+	decision     rules.Decision
+	effect       keystate.Effect
+	timeout      bool
+	answerHeader http.Header
+	at           time.Time
+	askAgain     adjustments
 }
 
 type keyModel struct{ key, model string }
@@ -74,18 +82,18 @@ type retryPolicy struct {
 	deadlineOf  func(planner.Candidate) time.Time
 	jitter      func() float64
 
-	made, used     int
-	free           int
-	stop           stopReason
-	out            exclusions
-	replayed       map[keyEndpoint]bool
-	plainEndpoints map[string]bool
+	made, used int
+	free       int
+	stop       stopReason
+	out        exclusions
+	replayed   map[keyEndpoint]bool
+	adjusted   map[string]adjustments
 }
 
 func newRetryPolicy(cands []planner.Candidate, maxAttempts int, deadlineOf func(planner.Candidate) time.Time) *retryPolicy {
 	p := &retryPolicy{maxAttempts: maxAttempts, deadlineOf: deadlineOf, jitter: rand.Float64,
 		out:      exclusions{keys: map[string]bool{}, keyModels: map[keyModel]bool{}, keyEndpoints: map[keyEndpoint]bool{}},
-		replayed: map[keyEndpoint]bool{}, plainEndpoints: map[string]bool{}}
+		replayed: map[keyEndpoint]bool{}, adjusted: map[string]adjustments{}}
 	for _, c := range cands {
 		p.queue = append(p.queue, step{c: c})
 	}
@@ -99,7 +107,7 @@ func (p *retryPolicy) Next(now time.Time) (step, bool) {
 		if p.out.exclude(s) {
 			continue
 		}
-		if p.used >= p.maxAttempts && s.kind != retryWithoutCacheAdditions {
+		if p.used >= p.maxAttempts && s.kind != askAgain {
 			p.stop = stopAttempts
 			break
 		}
@@ -112,11 +120,11 @@ func (p *retryPolicy) Next(now time.Time) (step, bool) {
 			continue
 		}
 		p.made++
-		if s.kind != retryWithoutCacheAdditions {
+		if s.kind != askAgain {
 			p.used++
 		}
 		s.seq = p.made
-		s.withoutCacheAdditions = p.plainEndpoints[s.c.Endpoint.ID]
+		s.adjust = p.adjusted[s.c.Endpoint.ID]
 		return s, true
 	}
 	if p.stop == "" {
@@ -127,12 +135,12 @@ func (p *retryPolicy) Next(now time.Time) (step, bool) {
 
 func (p *retryPolicy) Record(s step, o outcome) {
 	c := s.c
-	if o.refusedCacheAddition {
-		p.plainEndpoints[c.Endpoint.ID] = true
-		p.queue = append(p.queue[:p.next], append([]step{{c: c, kind: retryWithoutCacheAdditions}}, p.queue[p.next:]...)...)
+	if o.askAgain != 0 {
+		p.adjusted[c.Endpoint.ID] |= o.askAgain
+		p.queue = append(p.queue[:p.next], append([]step{{c: c, kind: askAgain}}, p.queue[p.next:]...)...)
 		return
 	}
-	if o.decision.Free && s.kind != retryWithoutCacheAdditions && p.free < rules.MaxFreeAttempts {
+	if o.decision.Free && s.kind != askAgain && p.free < rules.MaxFreeAttempts {
 		p.free++
 		p.used--
 	}
@@ -210,12 +218,18 @@ type cacheAdditions struct {
 	passthrough bool
 }
 
+type sentBody struct {
+	cache cacheAdditions
+	shape shape.Shape
+	body  []byte
+}
+
 type cacheRefusal struct {
 	field, reason string
 }
 
 func refusedCacheAddition(s step, added cacheAdditions, f *rules.Failure, d rules.Decision) (cacheRefusal, bool) {
-	if len(added.fields) == 0 || s.withoutCacheAdditions || (f.Status != http.StatusBadRequest && f.Status != http.StatusUnprocessableEntity) {
+	if len(added.fields) == 0 || s.adjust&withoutCacheAdditions != 0 || (f.Status != http.StatusBadRequest && f.Status != http.StatusUnprocessableEntity) {
 		return cacheRefusal{}, false
 	}
 	if field := caching.Refused(f.Body, added.fields); field != "" {

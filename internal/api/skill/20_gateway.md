@@ -21,6 +21,8 @@ Iroha keeps the turns of one conversation on one of a Provider's Upstream Keys a
 
 Every Attempt of a Request carries the same `Idempotency-Key` header: the Caller's own when it sent one (forwarded unchanged), otherwise a UUID Iroha makes for the Request. A Provider that honours it never bills a replayed Attempt twice.
 
+An OpenAI Chat Endpoint that refuses `max_tokens` and asks for `max_completion_tokens` (a 400 or 422 naming both as unsupported, such as "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.") is asked again at once, on the same key, with `max_tokens` renamed to `max_completion_tokens`, and gets the renamed field for the rest of the Request. The retry is its own Attempt (the first shows outcome `retry_elsewhere` and why; the key's state is unchanged), does not count toward `max_attempts`, and is made at most once per Endpoint. A request that already has `max_completion_tokens` is left as it is, and that refusal goes to the Failure Rules.
+
 ## Calling the Gateway
 
 Callers send the Gateway Key as `Authorization: Bearer <key>`, `x-api-key: <key>` or `api-key: <key>`; it is never forwarded upstream. A Caller's body reaches the Provider unchanged; the answer comes back with the Provider's status, the model named as the Caller asked for it, and an `x-request-id` header. Errors Iroha itself returns use the OpenAI error envelope with Iroha's `code`, `hint` and `request_id`:
